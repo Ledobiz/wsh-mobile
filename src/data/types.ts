@@ -1,0 +1,101 @@
+export type LessonKind = 'video' | 'pdf';
+export type LessonStatus = 'completed' | 'current' | 'available' | 'locked';
+export type DownloadState = 'saved' | 'downloading' | 'queued' | 'none';
+
+export type Lesson = {
+  id: string;
+  /** e.g. "3.2" */
+  code: string;
+  title: string;
+  kind: LessonKind;
+  minutes?: number;
+  pages?: number;
+  sizeMb: number;
+  status: LessonStatus;
+  /** Shown under a locked lesson, e.g. "Finish 3.3 to unlock". */
+  lockedReason?: string;
+  minutesLeft?: number;
+  watchedPct?: number;
+  download: DownloadState;
+  downloadPct?: number;
+  /** Where the student stopped in the video, to resume from there. */
+  positionSeconds?: number;
+  /** "Did you understand this lesson?": true = yes, false = not quite. */
+  understood?: boolean;
+};
+
+export type Module = {
+  id: string;
+  number: number;
+  title: string;
+  lessons: Lesson[];
+};
+
+export type CertificateState =
+  /** The course doesn't award a certificate. */
+  | { kind: 'none' }
+  | { kind: 'locked'; lessonsLeft: number }
+  | { kind: 'needs_review' }
+  | { kind: 'ready' }
+  | { kind: 'pending' }
+  | { kind: 'needs_changes'; reason: string }
+  | { kind: 'approved'; approvedOn: string };
+
+export type Course = {
+  id: string;
+  title: string;
+  /** Shorter title used in notes filters and practical captions. */
+  shortTitle: string;
+  category: string;
+  tint: string;
+  tintInk: string;
+  progressPct: number;
+  completedOn?: string;
+  telegramGroup?: string;
+  /** The class's Telegram invite link, from the website. */
+  telegramUrl?: string;
+  modules: Module[];
+  certificate: CertificateState;
+  hasReview: boolean;
+};
+
+export type Note = {
+  id: string;
+  courseId: string;
+  lessonCode: string;
+  lessonTitle: string;
+  timestamp: string;
+  when: string;
+  text: string;
+  pendingSync?: boolean;
+};
+
+export type NotificationKind = 'certificate' | 'checkin' | 'download' | 'changes' | 'review' | 'lesson';
+
+export type AppNotification = {
+  id: string;
+  kind: NotificationKind;
+  title: string;
+  body: string;
+  when: string;
+  group: 'today' | 'earlier';
+  unread: boolean;
+  href: string;
+};
+
+export type Student = {
+  id: string;
+  firstName: string;
+  lastName: string;
+  email: string;
+  since: string;
+};
+
+export type Practical = {
+  id: string;
+  name: string;
+  course: string;
+  tint: string;
+  /** Photo of the student's work (for a video, a still from it). */
+  imageUrl?: string;
+};

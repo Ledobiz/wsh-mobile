@@ -1,26 +1,33 @@
 {
   "expo": {
-    "name": "wsh-mobile",
+    "name": "Women Skills Hub",
     "slug": "wsh-mobile",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
-    "scheme": "wshmobile",
-    "userInterfaceStyle": "automatic",
+    "scheme": "womenskillshub",
+    "userInterfaceStyle": "light",
+    "backgroundColor": "#FAF9FB",
     "ios": {
-      "icon": "./assets/expo.icon"
+      "bundleIdentifier": "com.womenskillshub.app",
+      "supportsTablet": false,
+      "config": {
+        "usesNonExemptEncryption": false
+      }
     },
     "android": {
+      "package": "com.womenskillshub.app",
       "adaptiveIcon": {
-        "backgroundColor": "#E6F4FE",
+        "backgroundColor": "#6A1B9A",
         "foregroundImage": "./assets/images/android-icon-foreground.png",
         "backgroundImage": "./assets/images/android-icon-background.png",
         "monochromeImage": "./assets/images/android-icon-monochrome.png"
       },
+      "allowBackup": false,
       "predictiveBackGestureEnabled": false
     },
     "web": {
-      "output": "server",
+      "output": "static",
       "favicon": "./assets/images/favicon.png"
     },
     "plugins": [
@@ -28,9 +35,24 @@
       [
         "expo-splash-screen",
         {
-          "backgroundColor": "#208AEF",
+          "backgroundColor": "#6A1B9A",
           "image": "./assets/images/splash-icon.png",
-          "imageWidth": 76
+          "imageWidth": 148
+        }
+      ],
+      "expo-secure-store",
+      [
+        "expo-video",
+        {
+          "supportsBackgroundPlayback": false,
+          "supportsPictureInPicture": false
+        }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Women Skills Hub needs your photos so you can add pictures and videos of your practical work to a certificate request.",
+          "cameraPermission": "Women Skills Hub needs your camera so you can take pictures and videos of your practical work for a certificate request."
         }
       ]
     ],
