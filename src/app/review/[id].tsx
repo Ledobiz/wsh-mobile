@@ -1,6 +1,6 @@
 import { useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
-import { Pressable, View } from 'react-native';
+import { Alert, Pressable, View } from 'react-native';
 
 import { Icon } from '@/components/Icon';
 import { PhotoThumb, ReviewInput, StarRating, pickPhotos } from '@/components/review';
@@ -15,15 +15,25 @@ const WORDS = ['', 'Poor', 'Fair', 'Good', 'Very good', 'Excellent'];
 export default function ReviewSubmit() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const course = useCourse(id);
-  const { submitReview } = useApp();
-  const [rating, setRating] = useState(4);
-  const [text, setText] = useState('');
-  const [photos, setPhotos] = useState<string[]>([]);
-  const [anonymous, setAnonymous] = useState(false);
+  const { submitReview, reviews } = useApp();
+  const existing = reviews.find((r) => r.courseId === id);
+  const [busy, setBusy] = useState(false);
+  const [rating, setRating] = useState(existing?.rating ?? 4);
+  const [text, setText] = useState(existing?.comment ?? '');
+  const [photos, setPhotos] = useState<string[]>(existing?.images ?? []);
+  const [anonymous, setAnonymous] = useState(existing?.anonymous ?? false);
 
-  const submit = () => {
-    submitReview(course.id);
-    back('/profile');
+  const submit = async () => {
+    if (busy) return;
+    if (!text.trim()) return Alert.alert('Write a few words', 'Tell other students what you thought of the course.');
+    setBusy(true);
+    try {
+      await submitReview(course.id, { rating, comment: text, anonymous: anonymous, photos });
+      back('/profile');
+    } catch (e) {
+      setBusy(false);
+      Alert.alert("Couldn't send your review", e instanceof Error ? e.message : 'Please try again.');
+    }
   };
 
   return (
@@ -32,7 +42,7 @@ export default function ReviewSubmit() {
       gap={18}
       footer={
         <Footer border={false}>
-          <PrimaryButton label="Submit review" onPress={submit} />
+          <PrimaryButton label={busy ? 'Sending…' : existing ? 'Update review' : 'Submit review'} disabled={busy} onPress={submit} />
         </Footer>
       }>
       <BackHeader title="Rate your course" size={22} onBack={() => back('/profile')} />

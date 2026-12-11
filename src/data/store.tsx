@@ -1,20 +1,20 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 
 import { api, ApiError, restoreSession, setSessionEndedHandler, signInWithPassword, signOutSession, type ApiUser } from '@/lib/api';
 import { clearCache, readCache, writeCache } from '@/lib/cache';
 import { openSite } from '@/lib/links';
+import { uploadAll, type UploadedAsset, type UploadSource } from '@/lib/uploads';
 
-import type { ApiCourse, ApiHome, ApiProgress } from './api-types';
-import { toCourse, toPractical, toStudent } from './mappers';
-import * as sample from './sample';
+import type { ApiCourse, ApiHome, ApiNote, ApiNotification, ApiProgress, ApiReview } from './api-types';
+import { noteTimestamp, noteWhen, toCourse, toNote, toNotification, toPractical, toStudent } from './mappers';
 import type { AppNotification, Course, Lesson, Note, Practical, Student } from './types';
 
 export type VideoQuality = 'standard' | 'high';
 
 type Home = { continueCourseId: string | null; lessonsDoneThisWeek: number; practicals: Practical[] };
 
-/** Course data kept on the phone, so the app opens with it even offline. */
-type Cached = { courses: Course[]; home: Home };
+/** Data kept on the phone, so the app opens with it even offline. */
+type Cached = { courses: Course[]; home: Home; notes?: Note[]; notifications?: AppNotification[]; reviews?: ApiReview[] };
 
 type State = {
   /** False until the saved session (if any) has been read at start-up. */
@@ -23,27 +23,36 @@ type State = {
   student: Student;
   courses: Course[];
   home: Home;
-  /** Set when the latest load from the website failed (e.g. no internet). */
-  loadError: string | null;
-  // Not on the website yet (later phases): still sample data.
+  /** Newest first. Notes written offline have `pendingSync` until they reach the website. */
   notes: Note[];
   notifications: AppNotification[];
+  /** The student's own course reviews. */
+  reviews: ApiReview[];
+  /** Set when the latest load from the website failed (e.g. no internet). */
+  loadError: string | null;
   wifiOnly: boolean;
   quality: VideoQuality;
 };
+
+export type ReviewDraft = { rating: number; comment: string; anonymous: boolean; /** Photo addresses: ones already on the review, or newly picked files. */ photos: string[] };
+
+export type CertificateDraft = { name: string; signaturePng: string; files: UploadedAsset[] };
 
 type Actions = {
   /** Signs in with the website account. Throws ApiError with a message to show. */
   signIn: (email: string, password: string) => Promise<void>;
   signOut: () => void;
-  /** Reloads courses and Home from the website. */
+  /** Reloads everything from the website, sending notes written offline first. */
   refresh: () => Promise<void>;
   setWifiOnly: (v: boolean) => void;
   setQuality: (q: VideoQuality) => void;
   markAllRead: () => void;
-  submitReview: (courseId: string) => void;
-  submitCertificateRequest: (courseId: string) => void;
-  addNote: (note: Omit<Note, 'id'>) => void;
+  /** Reviews a course, or updates the student's review of it. Throws with a message to show. */
+  submitReview: (courseId: string, draft: ReviewDraft) => Promise<void>;
+  /** Sends a certificate request with already-uploaded practicals. Throws with a message to show. */
+  submitCertificateRequest: (courseId: string, draft: CertificateDraft) => Promise<void>;
+  /** Saves a note on the phone at once, then sends it to the website (later, if offline). */
+  addNote: (courseId: string, lessonId: string, text: string, positionSeconds?: number) => void;
   /** Marks a lesson done and makes the next open lesson the current one. Returns that next lesson. */
   completeLesson: (courseId: string, lessonId: string, positionSeconds?: number) => Lesson | undefined;
   /** Remembers this lesson as the place to resume. */
@@ -67,10 +76,13 @@ const signedOut = (restored: boolean): Omit<State, 'wifiOnly' | 'quality'> => ({
   student: NO_STUDENT,
   courses: [],
   home: EMPTY_HOME,
+  notes: [],
+  notifications: [],
+  reviews: [],
   loadError: null,
-  notes: sample.notes,
-  notifications: sample.notifications,
 });
+
+const messageOf = (e: unknown) => (e instanceof Error ? e.message : 'Something went wrong. Please try again.');
 
 /** Sends a progress update; a failure is kept quiet (the screen already shows the change). */
 function postProgress(lessonId: string, body: Record<string, unknown>) {
@@ -80,37 +92,99 @@ function postProgress(lessonId: string, body: Record<string, unknown>) {
   });
 }
 
+/** A random id for a note written on this phone. */
+const newClientId = () => `n-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+
+/** Sends one waiting note. Returns the saved note, or null if it must keep waiting. */
+async function sendNote(note: Note): Promise<Note | 'drop' | null> {
+  try {
+    const data = await api<{ note: ApiNote }>('/notes', {
+      body: { lessonId: note.lessonId, text: note.text, positionSeconds: note.positionSeconds, clientId: note.clientId },
+    });
+    return toNote(data.note);
+  } catch (e) {
+    // The lesson is gone or the note is invalid: retrying would never work.
+    if (e instanceof ApiError && (e.status === 400 || e.status === 404)) {
+      console.warn('[notes] the website refused a note:', e.message);
+      return 'drop';
+    }
+    return null;
+  }
+}
+
 export function AppProvider({ children }: { children: ReactNode }) {
   const [state, setState] = useState<State>({ ...signedOut(false), wifiOnly: true, quality: 'standard' });
+  const stateRef = useRef(state);
+  useEffect(() => {
+    stateRef.current = state;
+  }, [state]);
 
-  const load = useCallback(async () => {
+  /** Replaces a waiting note with the website's copy, or removes it. */
+  const settleNote = useCallback((clientId: string, saved: Note | 'drop') => {
+    setState((s) => ({
+      ...s,
+      notes: saved === 'drop' ? s.notes.filter((n) => n.clientId !== clientId || !n.pendingSync) : s.notes.map((n) => (n.pendingSync && n.clientId === clientId ? saved : n)),
+    }));
+  }, []);
+
+  /** Sends notes written offline. `notes` defaults to the current ones (at start-up, the saved ones). */
+  const flushNotes = useCallback(async (notes: Note[] = stateRef.current.notes) => {
+    for (const note of notes.filter((n) => n.pendingSync)) {
+      const saved = await sendNote(note);
+      if (!saved) return; // still offline: try again later
+      settleNote(note.clientId!, saved);
+    }
+  }, [settleNote]);
+
+  const load = useCallback(async (savedNotes?: Note[]) => {
     try {
-      const [list, home] = await Promise.all([
+      await flushNotes(savedNotes);
+      const [list, home, notes, notifications, reviews, certificates] = await Promise.all([
         api<{ courses: ApiCourse[] }>('/courses?include=modules'),
         api<ApiHome>('/home'),
+        api<{ notes: ApiNote[] }>('/notes'),
+        api<{ notifications: ApiNotification[] }>('/notifications'),
+        api<{ reviews: ApiReview[] }>('/reviews'),
+        api<{ certificates: { courseId: string; downloadPath: string | null }[] }>('/certificates'),
       ]);
-      const cached: Cached = {
-        courses: list.courses.map(toCourse),
+      const pdfs = new Map(certificates.certificates.flatMap((c) => (c.downloadPath ? [[c.courseId, c.downloadPath] as const] : [])));
+      const loaded = {
+        courses: list.courses.map(toCourse).map((c) =>
+          c.certificate.kind === 'approved' && pdfs.has(c.id) ? { ...c, certificate: { ...c.certificate, downloadPath: pdfs.get(c.id) } } : c,
+        ),
         home: {
           continueCourseId: home.continueCourse?.id ?? null,
           lessonsDoneThisWeek: home.stats.lessonsDoneThisWeek,
           practicals: home.practicals.map(toPractical),
         },
+        notes: notes.notes.map(toNote),
+        notifications: notifications.notifications.map(toNotification),
+        reviews: reviews.reviews,
       };
-      writeCache(cached);
-      setState((s) => (s.signedIn ? { ...s, ...cached, loadError: null } : s));
+      setState((s) => {
+        if (!s.signedIn) return s;
+        // Notes still waiting to sync stay on top.
+        const waiting = s.notes.filter((n) => n.pendingSync);
+        return { ...s, ...loaded, notes: [...waiting, ...loaded.notes], loadError: null };
+      });
     } catch (e) {
-      const message = e instanceof ApiError ? e.message : 'Something went wrong. Please try again.';
-      setState((s) => ({ ...s, loadError: message }));
+      setState((s) => ({ ...s, loadError: messageOf(e) }));
     }
-  }, []);
+  }, [flushNotes]);
+
+  // Keep the latest data on the phone for the next (possibly offline) start.
+  useEffect(() => {
+    if (!state.signedIn || !state.restored) return;
+    const { courses, home, notes, notifications, reviews } = state;
+    writeCache({ courses, home, notes, notifications, reviews } satisfies Cached);
+  }, [state]);
 
   const signOutLocal = useCallback(() => {
     clearCache();
     setState((s) => ({ ...s, ...signedOut(true) }));
   }, []);
 
-  // At start-up: restore the saved session and the last course data, then refresh it.
+  // At start-up: restore the saved session and the last data, then refresh it.
   useEffect(() => {
     setSessionEndedHandler(signOutLocal);
     (async () => {
@@ -119,7 +193,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       const cached = await readCache<Cached>();
       setState((s) => ({ ...s, signedIn: true, student: toStudent(user), ...(cached ?? {}) }));
       // With saved data the app can open straight away; without it, wait for the website.
-      const loading = load();
+      const loading = load(cached?.notes);
       if (!cached) await loading;
       setState((s) => ({ ...s, restored: true }));
     })();
@@ -135,7 +209,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       ...state,
       signIn: async (email, password) => {
         const user: ApiUser = await signInWithPassword(email, password);
-        setState((s) => ({ ...s, signedIn: true, student: toStudent(user), loadError: null }));
+        setState((s) => ({ ...s, signedIn: true, restored: true, student: toStudent(user), loadError: null }));
         await load();
       },
       // Downloads are kept on sign-out; they stay locked until the same student signs in again.
@@ -143,18 +217,60 @@ export function AppProvider({ children }: { children: ReactNode }) {
         void signOutSession();
         signOutLocal();
       },
-      refresh: load,
+      refresh: () => load(),
       setWifiOnly: (wifiOnly) => setState((s) => ({ ...s, wifiOnly })),
       setQuality: (quality) => setState((s) => ({ ...s, quality })),
-      markAllRead: () => setState((s) => ({ ...s, notifications: s.notifications.map((n) => ({ ...n, unread: false })) })),
-      submitReview: (id) =>
-        patchCourse(id, (c) => ({
+      markAllRead: () => {
+        setState((s) => ({ ...s, notifications: s.notifications.map((n) => ({ ...n, unread: false })) }));
+        void api('/notifications/read', { method: 'POST' }).catch(() => {});
+      },
+      submitReview: async (courseId, draft) => {
+        const existing = state.reviews.find((r) => r.courseId === courseId);
+        const kept = draft.photos.filter((p) => existing?.images.includes(p));
+        const picked: UploadSource[] = draft.photos
+          .filter((p) => !kept.includes(p))
+          .map((uri, i) => ({ uri, name: `review-${i + 1}.jpg`, mimeType: 'image/jpeg' }));
+        const uploaded = await uploadAll('reviews', picked);
+        const body = { rating: draft.rating, comment: draft.comment, anonymous: draft.anonymous };
+        const data = existing
+          ? await api<{ review: ApiReview }>(`/reviews/${existing.id}`, { method: 'PATCH', body: { ...body, keepImages: kept, newImages: uploaded } })
+          : await api<{ review: ApiReview }>(`/courses/${courseId}/review`, { body: { ...body, images: uploaded } });
+        setState((s) => ({ ...s, reviews: [data.review, ...s.reviews.filter((r) => r.id !== data.review.id)] }));
+        patchCourse(courseId, (c) => ({
           ...c,
           hasReview: true,
           certificate: c.certificate.kind === 'needs_review' ? { kind: 'ready' } : c.certificate,
-        })),
-      submitCertificateRequest: (id) => patchCourse(id, (c) => ({ ...c, certificate: { kind: 'pending' } })),
-      addNote: (note) => setState((s) => ({ ...s, notes: [{ ...note, id: `n${Date.now()}` }, ...s.notes] })),
+        }));
+        // The "How was this course?" reminder goes away.
+        setState((s) => ({ ...s, notifications: s.notifications.filter((n) => !(n.kind === 'review' && n.href === `/review/${courseId}`)) }));
+      },
+      submitCertificateRequest: async (courseId, draft) => {
+        const [signature] = await uploadAll('signatures', [{ dataUri: draft.signaturePng }]);
+        await api(`/certificates/${courseId}/request`, { body: { name: draft.name, signature, files: draft.files } });
+        patchCourse(courseId, (c) => ({ ...c, certificate: { kind: 'pending' } }));
+      },
+      addNote: (courseId, lessonId, text, positionSeconds) => {
+        const course = state.courses.find((c) => c.id === courseId);
+        const lesson = course && allLessons(course).find((l) => l.id === lessonId);
+        const clientId = newClientId();
+        const now = new Date().toISOString();
+        const note: Note = {
+          id: clientId,
+          clientId,
+          courseId,
+          lessonId,
+          lessonCode: lesson?.code ?? '',
+          lessonTitle: lesson?.title ?? '',
+          positionSeconds,
+          timestamp: noteTimestamp(positionSeconds),
+          createdAt: now,
+          when: noteWhen(now),
+          text: text.trim(),
+          pendingSync: true,
+        };
+        setState((s) => ({ ...s, notes: [note, ...s.notes] }));
+        void sendNote(note).then((saved) => saved && settleNote(clientId, saved));
+      },
       openLesson: (lessonId) => {
         void api(`/lessons/${lessonId}/open`, { method: 'POST' }).catch(() => {});
       },
@@ -204,7 +320,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         return next;
       },
     };
-  }, [state, load, signOutLocal]);
+  }, [state, load, signOutLocal, settleNote]);
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

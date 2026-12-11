@@ -1,7 +1,7 @@
 import type { ApiUser } from '@/lib/api';
 
-import type { ApiCourse, ApiLesson, ApiPractical } from './api-types';
-import type { CertificateState, Course, Lesson, Practical, Student } from './types';
+import type { ApiCourse, ApiLesson, ApiNote, ApiNotification, ApiPractical } from './api-types';
+import type { AppNotification, CertificateState, Course, Lesson, Note, Practical, Student } from './types';
 
 /** Course cards use the design's three soft tints, in turn. */
 const TINTS: [string, string][] = [
@@ -78,4 +78,48 @@ export function toStudent(u: ApiUser): Student {
     email: u.email,
     since: new Date(u.createdAt).toLocaleDateString('en-GB', { month: 'long', year: 'numeric' }),
   };
+}
+
+const startOfDay = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+const daysAgo = (iso: string) => Math.round((startOfDay(new Date()) - startOfDay(new Date(iso))) / 86_400_000);
+
+/** "Today", "Mon" within the week, otherwise "2 Dec" (as on My notes). */
+export function noteWhen(iso: string) {
+  const days = daysAgo(iso);
+  if (days <= 0) return 'Today';
+  if (days < 7) return new Date(iso).toLocaleDateString('en-GB', { weekday: 'short' });
+  return shortDate(iso);
+}
+
+/** 494 → "08:14" */
+export const noteTimestamp = (seconds?: number | null) =>
+  seconds == null ? '' : `${String(Math.floor(seconds / 60)).padStart(2, '0')}:${String(Math.floor(seconds % 60)).padStart(2, '0')}`;
+
+export function toNote(n: ApiNote): Note {
+  return {
+    id: n.id,
+    clientId: n.clientId ?? undefined,
+    courseId: n.courseId,
+    lessonId: n.lessonId,
+    lessonCode: n.lessonCode ?? '',
+    lessonTitle: n.lessonTitle,
+    positionSeconds: n.positionSeconds ?? undefined,
+    timestamp: noteTimestamp(n.positionSeconds),
+    createdAt: n.createdAt,
+    when: noteWhen(n.createdAt),
+    text: n.text,
+  };
+}
+
+export function toNotification(n: ApiNotification): AppNotification {
+  const days = daysAgo(n.at);
+  const when =
+    days <= 0
+      ? new Date(n.at).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })
+      : days === 1
+        ? 'Yesterday'
+        : days < 7
+          ? new Date(n.at).toLocaleDateString('en-GB', { weekday: 'short' })
+          : shortDate(n.at);
+  return { id: n.id, kind: n.kind, title: n.title, body: n.body, when, group: days <= 0 ? 'today' : 'earlier', unread: n.unread, href: n.href };
 }

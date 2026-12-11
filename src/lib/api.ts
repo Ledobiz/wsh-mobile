@@ -167,3 +167,23 @@ export async function signOutSession() {
 export function updateStoredUser(user: ApiUser) {
   if (session) void save({ ...session, user });
 }
+
+const ORIGIN = API.replace(/\/api\/mobile\/v1$/, '');
+
+/** A fresh access token for a request outside `api()` (e.g. a file download). */
+export async function accessToken(): Promise<string> {
+  if (!session) throw new ApiError(401, 'unauthorized', 'Please sign in again.');
+  // Refresh a little before the 15-minute token runs out.
+  let exp = 0;
+  try {
+    const part = session.accessToken.split('.')[1].replace(/-/g, '+').replace(/_/g, '/');
+    exp = Number(JSON.parse(atob(part.padEnd(Math.ceil(part.length / 4) * 4, '=')))?.exp ?? 0);
+  } catch {
+    // Unreadable: treat as expired and refresh.
+  }
+  if (exp * 1000 - Date.now() < 60_000 && !(await refresh())) throw new ApiError(401, 'session_ended', 'Please sign in again.');
+  return session!.accessToken;
+}
+
+/** Full address of a website path such as `/api/certificates/…/download`. */
+export const siteUrl = (path: string) => `${ORIGIN}${path}`;

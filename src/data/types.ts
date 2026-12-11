@@ -39,7 +39,7 @@ export type CertificateState =
   | { kind: 'ready' }
   | { kind: 'pending' }
   | { kind: 'needs_changes'; reason: string }
-  | { kind: 'approved'; approvedOn: string };
+  | { kind: 'approved'; approvedOn: string; /** Website path of the PDF, which accepts the app's sign-in. */ downloadPath?: string };
 
 export type Course = {
   id: string;
@@ -60,8 +60,14 @@ export type Course = {
 };
 
 export type Note = {
+  /** The website's id, or the app's own id while the note waits to sync. */
   id: string;
+  /** The app's id for the note, sent with it so a retried upload is saved once. */
+  clientId?: string;
   courseId: string;
+  lessonId: string;
+  positionSeconds?: number;
+  createdAt: string;
   lessonCode: string;
   lessonTitle: string;
   timestamp: string;

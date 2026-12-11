@@ -1,14 +1,17 @@
 import * as ImagePicker from 'expo-image-picker';
 import { Image } from 'expo-image';
 import { useLocalSearchParams } from 'expo-router';
-import { useState, type ReactNode } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
 import { Alert, Pressable, ScrollView, TextInput, useWindowDimensions, View } from 'react-native';
 
-import { CertificatePreview, SignaturePad, type Signature } from '@/components/certificate';
+import type Svg from 'react-native-svg';
+
+import { CertificatePreview, SignaturePad, SignatureSnapshot, signatureToPng, type Signature } from '@/components/certificate';
 import { Icon } from '@/components/Icon';
 import { Txt } from '@/components/Txt';
 import { PrimaryButton, back, useBottomPad, useTopPad } from '@/components/ui';
 import { useApp, useCourse } from '@/data/store';
+import { signUploads, uploadFile, type UploadedAsset } from '@/lib/uploads';
 import { colors, fontFamily, shadows } from '@/theme';
 
 const STEPS = ['Practicals', 'Name', 'Signature', 'Review'];
@@ -17,7 +20,16 @@ const MAX_PICTURE_MB = 10;
 const MAX_VIDEO_MB = 100;
 const TINTS = ['#FEF3DE', '#F4EEF7', '#E7F5EE', '#FDECEC'];
 
-type Practical = { uri: string; name: string; video: boolean; status: 'uploaded' | 'uploading' | 'failed'; pct?: number };
+type Practical = {
+  uri: string;
+  name: string;
+  mimeType: string;
+  video: boolean;
+  status: 'uploaded' | 'uploading' | 'failed';
+  pct?: number;
+  /** Set once the file is on Cloudinary. */
+  asset?: UploadedAsset;
+};
 
 /** Design "12b Request certificate": Practicals → Name → Signature → Review, as on the website. */
 export default function CertificateRequest() {
@@ -33,6 +45,33 @@ export default function CertificateRequest() {
   const [name, setName] = useState(`${student.firstName} ${student.lastName}`);
   const [signature, setSignature] = useState<Signature>({ paths: [], box: null });
   const [confirmed, setConfirmed] = useState(false);
+  const [sending, setSending] = useState(false);
+  const signatureRef = useRef<Svg>(null);
+
+  const patchFile = (uri: string, patch: Partial<Practical>) => setFiles((all) => all.map((f) => (f.uri === uri ? { ...f, ...patch } : f)));
+
+  /** Uploads picked files straight to Cloudinary, one after another, showing progress. */
+  const upload = async (picked: Practical[]) => {
+    let signed: Awaited<ReturnType<typeof signUploads>>;
+    try {
+      signed = await signUploads('practicals', picked.length);
+    } catch {
+      picked.forEach((f) => patchFile(f.uri, { status: 'failed' }));
+      return;
+    }
+    for (const [i, f] of picked.entries()) {
+      try {
+        const asset = await uploadFile(signed[i], { uri: f.uri, name: f.name, mimeType: f.mimeType }, (pct) => patchFile(f.uri, { pct }));
+        patchFile(f.uri, { status: 'uploaded', asset, pct: 100 });
+      } catch {
+        patchFile(f.uri, { status: 'failed' });
+      }
+    }
+  };
+  const retry = (f: Practical) => {
+    patchFile(f.uri, { status: 'uploading', pct: 0 });
+    void upload([f]);
+  };
 
   const close = () => back('/certificates');
   const previewWidth = width - 40;
@@ -56,10 +95,11 @@ export default function CertificateRequest() {
       const mb = (a.fileSize ?? 0) / 1024 / 1024;
       const fileName = a.fileName ?? a.uri.split('/').pop() ?? 'practical';
       if (mb > (video ? MAX_VIDEO_MB : MAX_PICTURE_MB)) tooBig.push(fileName);
-      // Uploading goes to the website once the mobile endpoint exists.
-      else added.push({ uri: a.uri, name: fileName, video, status: 'uploaded' });
+      else added.push({ uri: a.uri, name: fileName, mimeType: a.mimeType ?? (video ? 'video/mp4' : 'image/jpeg'), video, status: 'uploading', pct: 0 });
     }
-    setFiles((f) => [...f, ...added].slice(0, MAX_FILES));
+    const room = added.slice(0, MAX_FILES - files.length);
+    setFiles((f) => [...f, ...room]);
+    if (room.length) void upload(room);
     if (tooBig.length) Alert.alert('Some files are too big', `Pictures can be up to ${MAX_PICTURE_MB} MB and videos up to ${MAX_VIDEO_MB} MB.\n\n${tooBig.join('\n')}`);
   };
 
@@ -70,13 +110,22 @@ export default function CertificateRequest() {
       { text: 'Cancel', style: 'cancel' },
     ]);
 
-  const submit = () => {
-    submitCertificateRequest(course.id);
-    close();
+  const submit = async () => {
+    if (sending) return;
+    setSending(true);
+    try {
+      const signaturePng = await signatureToPng(signature, signatureRef);
+      await submitCertificateRequest(course.id, { name: name.trim(), signaturePng, files: files.flatMap((f) => (f.asset ? [f.asset] : [])) });
+      close();
+    } catch (e) {
+      setSending(false);
+      Alert.alert("Couldn't send your request", e instanceof Error ? e.message : 'Please try again.');
+    }
   };
 
   return (
     <View style={{ flex: 1, backgroundColor: colors.background }}>
+      <SignatureSnapshot signature={signature} ref={signatureRef} />
       <View style={{ paddingTop, paddingHorizontal: 20, gap: 14 }}>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
           <Pressable accessibilityRole="button" accessibilityLabel="Close" onPress={close} style={{ width: 44, height: 44, alignItems: 'center', justifyContent: 'center', marginLeft: -12 }}>
@@ -120,7 +169,7 @@ export default function CertificateRequest() {
             </Pressable>
             <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}>
               {files.map((f, i) => (
-                <FileTile key={f.uri} file={f} tint={TINTS[i % TINTS.length]} width={(previewWidth - 10) / 2} onRemove={() => setFiles(files.filter((x) => x !== f))} />
+                <FileTile key={f.uri} file={f} tint={TINTS[i % TINTS.length]} width={(previewWidth - 10) / 2} onRemove={() => setFiles(files.filter((x) => x !== f))} onRetry={() => retry(f)} />
               ))}
             </View>
           </>
@@ -238,12 +287,12 @@ export default function CertificateRequest() {
         ) : (
           <Pressable
             accessibilityRole="button"
-            accessibilityState={{ disabled: !confirmed }}
-            disabled={!confirmed}
+            accessibilityState={{ disabled: !confirmed || sending }}
+            disabled={!confirmed || sending}
             onPress={submit}
             style={({ pressed }) => ({ flex: 1, height: 52, borderRadius: 12, alignItems: 'center', justifyContent: 'center', backgroundColor: !confirmed ? colors.borderDashed : pressed ? colors.primaryDark : colors.primary, boxShadow: confirmed ? shadows.button : undefined })}>
             <Txt size={16} weight={600} color={colors.white}>
-              Submit request
+              {sending ? 'Sending…' : 'Submit request'}
             </Txt>
           </Pressable>
         )}
@@ -291,7 +340,7 @@ function Stepper({ step }: { step: number }) {
   );
 }
 
-function FileTile({ file, tint, width, onRemove }: { file: Practical; tint: string; width: number; onRemove: () => void }) {
+function FileTile({ file, tint, width, onRemove, onRetry }: { file: Practical; tint: string; width: number; onRemove: () => void; onRetry: () => void }) {
   return (
     <View style={{ width, borderRadius: 12, borderWidth: 1, borderColor: colors.borderSoft, backgroundColor: colors.white, overflow: 'hidden' }}>
       <View style={{ aspectRatio: 16 / 9, backgroundColor: file.video ? colors.darkCard : tint, alignItems: 'center', justifyContent: 'center' }}>
@@ -315,9 +364,11 @@ function FileTile({ file, tint, width, onRemove }: { file: Practical; tint: stri
             <View style={{ width: `${file.pct ?? 0}%`, height: 5, borderRadius: 99, backgroundColor: colors.primary }} />
           </View>
         ) : (
-          <Txt size={11} weight={500} color={colors.danger}>
-            Failed. Tap to retry
-          </Txt>
+          <Pressable accessibilityRole="button" onPress={onRetry} hitSlop={8}>
+            <Txt size={11} weight={500} color={colors.danger}>
+              Failed. Tap to retry
+            </Txt>
+          </Pressable>
         )}
       </View>
     </View>

@@ -1,6 +1,6 @@
 import { router, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
-import { Pressable, View } from 'react-native';
+import { Alert, Pressable, View } from 'react-native';
 
 import { Icon } from '@/components/Icon';
 import { PhotoThumb, ReviewInput, StarRating, pickPhotos } from '@/components/review';
@@ -15,15 +15,25 @@ const WORDS = ['Tap a star to rate', 'Poor', 'Fair', 'Good', 'Very good', 'Excel
 export default function ReviewFirst() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const course = useCourse(id);
-  const { submitReview } = useApp();
-  const [rating, setRating] = useState(0);
-  const [text, setText] = useState('');
-  const [photos, setPhotos] = useState<string[]>([]);
-  const [hideName, setHideName] = useState(false);
+  const { submitReview, reviews } = useApp();
+  const existing = reviews.find((r) => r.courseId === id);
+  const [busy, setBusy] = useState(false);
+  const [rating, setRating] = useState(existing?.rating ?? 0);
+  const [text, setText] = useState(existing?.comment ?? '');
+  const [photos, setPhotos] = useState<string[]>(existing?.images ?? []);
+  const [hideName, setHideName] = useState(existing?.anonymous ?? false);
 
-  const submit = () => {
-    submitReview(course.id);
-    router.replace({ pathname: '/certificate-request/[id]', params: { id: course.id } });
+  const submit = async () => {
+    if (busy) return;
+    if (!text.trim()) return Alert.alert('Write a few words', 'Tell other students what you thought of the course.');
+    setBusy(true);
+    try {
+      await submitReview(course.id, { rating, comment: text, anonymous: hideName, photos });
+      router.replace({ pathname: '/certificate-request/[id]', params: { id: course.id } });
+    } catch (e) {
+      setBusy(false);
+      Alert.alert("Couldn't send your review", e instanceof Error ? e.message : 'Please try again.');
+    }
   };
 
   return (
@@ -32,7 +42,7 @@ export default function ReviewFirst() {
       gap={16}
       footer={
         <Footer border={false}>
-          <PrimaryButton label="Submit review & continue" iconRight="chevronRight" disabled={rating === 0} onPress={submit} />
+          <PrimaryButton label={busy ? 'Sending…' : 'Submit review & continue'} iconRight="chevronRight" disabled={rating === 0 || busy} onPress={submit} />
         </Footer>
       }>
       <BackHeader title="Get your certificate" size={15} weight={600} onBack={() => back('/certificates')} />

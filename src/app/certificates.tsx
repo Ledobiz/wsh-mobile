@@ -1,10 +1,12 @@
-import { Pressable, Share, View } from 'react-native';
+import { useState } from 'react';
+import { Alert, Pressable, Share, View } from 'react-native';
 
 import { Icon } from '@/components/Icon';
 import { Txt } from '@/components/Txt';
 import { BackHeader, Badge, Screen, back, go } from '@/components/ui';
 import { useApp } from '@/data/store';
 import type { Course } from '@/data/types';
+import { openCertificatePdf } from '@/lib/certificate-file';
 import { SITE, openSite } from '@/lib/links';
 import { colors } from '@/theme';
 
@@ -30,6 +32,7 @@ function CertificateCard({ course: c }: { course: Course }) {
   const { student } = useApp();
   const cert = c.certificate;
   const request = () => go({ pathname: '/certificate-request/[id]', params: { id: c.id } });
+  const [opening, setOpening] = useState(false);
 
   if (cert.kind === 'approved') {
     const link = `${SITE}/learners/certificates`;
@@ -56,7 +59,22 @@ function CertificateCard({ course: c }: { course: Course }) {
           </Txt>
         </View>
         <View style={{ flexDirection: 'row', gap: 10 }}>
-          <Btn label="View certificate" solid onPress={() => openSite(link)} />
+          <Btn
+            label={opening ? 'Opening…' : 'View certificate'}
+            solid
+            onPress={async () => {
+              if (!cert.downloadPath) return openSite(link);
+              if (opening) return;
+              setOpening(true);
+              try {
+                await openCertificatePdf(cert.downloadPath, `${c.shortTitle.replace(/[^\w-]+/g, '-')}-certificate.pdf`);
+              } catch (e) {
+                Alert.alert("Couldn't open your certificate", e instanceof Error ? e.message : 'Please try again.');
+              } finally {
+                setOpening(false);
+              }
+            }}
+          />
           <Btn label="Share link" onPress={() => Share.share({ message: `My ${c.title} certificate from Women Skills Hub: ${link}` })} />
         </View>
       </View>

@@ -10,7 +10,7 @@ import { colors, fontFamily } from '@/theme';
 
 /** Design "11 My notes". */
 export default function Notes() {
-  const { notes, courses } = useApp();
+  const { notes, courses, home } = useApp();
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState<string | null>(null);
   const paddingTop = useTopPad(52);
@@ -22,13 +22,15 @@ export default function Notes() {
 
   const openNote = (n: Note) => {
     const course = courses.find((c) => c.id === n.courseId);
-    const lesson = course && allLessons(course).find((l) => l.code === n.lessonCode);
-    if (course && lesson) go({ pathname: '/player/[course]/[lesson]', params: { course: course.id, lesson: lesson.id } });
+    const lesson = course && allLessons(course).find((l) => l.id === n.lessonId);
+    if (course && lesson?.kind === 'video') go({ pathname: '/player/[course]/[lesson]', params: { course: course.id, lesson: lesson.id } });
   };
   const newNote = () => {
-    const course = courses.find((c) => currentLesson(c));
-    const lesson = course && currentLesson(course);
-    if (course && lesson) go({ pathname: '/player/[course]/[lesson]', params: { course: course.id, lesson: lesson.id } });
+    // The lesson you're on; with every course finished, the last video of the course on Home.
+    const course = courses.find((c) => currentLesson(c)) ?? courses.find((c) => c.id === home.continueCourseId) ?? courses[0];
+    const lesson = course && (currentLesson(course) ?? allLessons(course).findLast((l) => l.kind === 'video'));
+    // Opens the lesson you're on with the note sheet ready.
+    if (course && lesson) go({ pathname: '/player/[course]/[lesson]', params: { course: course.id, lesson: lesson.id, note: '1' } });
   };
 
   return (
@@ -66,7 +68,8 @@ export default function Notes() {
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexShrink: 1 }}>
                 <Icon name="play" size={13} color={colors.primary} />
                 <Txt size={12} weight={600} color={colors.primary} numberOfLines={1} style={{ flexShrink: 1 }}>
-                  {n.lessonCode} {n.lessonTitle} · {n.timestamp}
+                  {[n.lessonCode, n.lessonTitle].filter(Boolean).join(' ')}
+                  {n.timestamp ? ` · ${n.timestamp}` : ''}
                 </Txt>
               </View>
               <Txt size={12} color={colors.muted}>

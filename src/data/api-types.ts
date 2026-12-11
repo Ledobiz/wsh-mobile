@@ -57,3 +57,35 @@ export type ApiProgress = {
   positionSeconds: number | null;
   courseCompleted: boolean;
 };
+
+export type ApiNote = {
+  id: string;
+  clientId: string | null;
+  courseId: string;
+  lessonId: string;
+  lessonCode: string | null;
+  lessonTitle: string;
+  positionSeconds: number | null;
+  text: string;
+  createdAt: string;
+};
+
+export type ApiNotification = {
+  id: string;
+  kind: 'certificate' | 'changes' | 'review' | 'lesson';
+  title: string;
+  body: string;
+  at: string;
+  unread: boolean;
+  href: string;
+};
+
+export type ApiReview = {
+  id: string;
+  courseId: string;
+  rating: number;
+  comment: string;
+  images: string[];
+  anonymous: boolean;
+  published: boolean;
+};

@@ -7,6 +7,7 @@ import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import { Pressable, ScrollView, useWindowDimensions, View } from 'react-native';
 
 import { Icon, type IconName } from '@/components/Icon';
+import { NoteSheet } from '@/components/NoteSheet';
 import { Txt } from '@/components/Txt';
 import { Footer, PrimaryButton, back, go, useTopPad } from '@/components/ui';
 import { allLessons, moduleOf, useApp, useCourse } from '@/data/store';
@@ -30,15 +31,15 @@ const SAVE_EVERY_MS = 15_000;
 
 /** Designs "05 Video player" and, with no internet, "08 Offline playback". */
 export default function Player() {
-  const params = useLocalSearchParams<{ course: string; lesson: string }>();
+  const params = useLocalSearchParams<{ course: string; lesson: string; note?: string }>();
   // A fresh player for each lesson, so its position and answers never carry over.
-  return <LessonPlayer key={params.lesson} courseId={params.course} lessonId={params.lesson} />;
+  return <LessonPlayer key={params.lesson} courseId={params.course} lessonId={params.lesson} startWithNote={params.note === '1'} />;
 }
 
-function LessonPlayer({ courseId, lessonId }: { courseId: string; lessonId: string }) {
+function LessonPlayer({ courseId, lessonId, startWithNote }: { courseId: string; lessonId: string; startWithNote: boolean }) {
   const params = { course: courseId, lesson: lessonId };
   const course = useCourse(params.course);
-  const { completeLesson, openLesson, savePosition, setUnderstood: saveUnderstood, student } = useApp();
+  const { completeLesson, openLesson, savePosition, setUnderstood: saveUnderstood, student, addNote } = useApp();
   const lessons = allLessons(course);
   const lesson = lessons.find((l) => l.id === params.lesson) ?? lessons[0];
   const mod = moduleOf(course, lesson.id);
@@ -71,6 +72,12 @@ function LessonPlayer({ courseId, lessonId }: { courseId: string; lessonId: stri
   const { isPlaying } = useEvent(player, 'playingChange', { isPlaying: player.playing });
   const { currentTime } = useEvent(player, 'timeUpdate', { currentTime: player.currentTime, currentLiveTimestamp: null, currentOffsetFromLive: null, bufferedPosition: 0 });
   const [speed, setSpeed] = useState(0);
+  // "Add note" pauses the video and pins the note to that moment.
+  const [noteAt, setNoteAt] = useState<number | null>(startWithNote ? 0 : null);
+  const startNote = () => {
+    player.pause();
+    setNoteAt(Math.floor(player.currentTime || 0));
+  };
   const [understood, setUnderstood] = useState<'yes' | 'no' | null>(lesson.understood === undefined ? null : lesson.understood ? 'yes' : 'no');
   const answer = (yes: boolean) => {
     setUnderstood(yes ? 'yes' : 'no');
@@ -251,7 +258,7 @@ function LessonPlayer({ courseId, lessonId }: { courseId: string; lessonId: stri
               ) : (
                 <Chip icon="download" label="Save offline" bg={colors.primaryLight} fg={colors.primary} onPress={() => go({ pathname: '/download/[id]', params: { id: course.id, module: mod?.id } })} />
               )}
-              <Chip icon="penLine" label="Add note" bg={colors.chip} fg={colors.foreground} onPress={() => go('/notes')} />
+              <Chip icon="penLine" label="Add note" bg={colors.chip} fg={colors.foreground} onPress={startNote} />
               <Chip
                 icon="fileText"
                 label="Resources"
@@ -276,6 +283,15 @@ function LessonPlayer({ courseId, lessonId }: { courseId: string; lessonId: stri
           </>
         )}
       </ScrollView>
+
+      {noteAt !== null ? (
+        <NoteSheet
+          lesson={`${lesson.code} ${lesson.title}`}
+          timestamp={noteAt > 0 ? clock(noteAt).padStart(5, '0') : ''}
+          onSave={(text) => addNote(course.id, lesson.id, text, noteAt > 0 ? noteAt : undefined)}
+          onClose={() => setNoteAt(null)}
+        />
+      ) : null}
 
       <Footer>
         <PrimaryButton label="Mark complete & continue" iconRight="chevronRight" onPress={finish} flat={offline} />

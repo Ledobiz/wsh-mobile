@@ -1,6 +1,6 @@
 import { Image } from 'expo-image';
-import { useState, type Dispatch, type SetStateAction } from 'react';
-import { PanResponder, Text, View, type LayoutChangeEvent } from 'react-native';
+import { useState, type Dispatch, type RefObject, type SetStateAction } from 'react';
+import { PanResponder, Platform, Text, View, type LayoutChangeEvent } from 'react-native';
 import Svg, { Path } from 'react-native-svg';
 
 import { colors } from '@/theme';
@@ -125,4 +125,60 @@ export function SignaturePad({ value, onChange }: { value: Signature; onChange: 
       ) : null}
     </View>
   );
+}
+
+/** Size of the signature picture sent to the website, which prints it on the certificate. */
+const SIGNATURE_PNG = { width: 600, height: 200 };
+
+const signatureStroke = (box: NonNullable<Signature['box']>) => Math.max(box.w / 40, 2);
+
+/**
+ * The signature drawn into an off-screen SVG, so it can be turned into a PNG on the phone
+ * (`signatureToPng`). Render it once inside the screen that submits the signature.
+ */
+export function SignatureSnapshot({ signature, ref }: { signature: Signature; ref: RefObject<Svg | null> }) {
+  const box = signature.box;
+  return (
+    <View pointerEvents="none" style={{ position: 'absolute', left: -10000, top: 0, width: SIGNATURE_PNG.width, height: SIGNATURE_PNG.height }}>
+      {box ? (
+        <Svg ref={ref} width={SIGNATURE_PNG.width} height={SIGNATURE_PNG.height} viewBox={`${box.x} ${box.y} ${Math.max(box.w, 1)} ${Math.max(box.h, 1)}`}>
+          {signature.paths.map((d, i) => (
+            <Path key={i} d={d} fill="none" stroke="#1C1C22" strokeWidth={signatureStroke(box)} strokeLinecap="round" strokeLinejoin="round" />
+          ))}
+        </Svg>
+      ) : null}
+    </View>
+  );
+}
+
+/** The drawn signature as a transparent PNG data URI, ready to upload. */
+export function signatureToPng(signature: Signature, ref: RefObject<Svg | null>): Promise<string> {
+  const box = signature.box;
+  if (!box || !signature.paths.length) return Promise.reject(new Error('Please add your signature.'));
+  const { width, height } = SIGNATURE_PNG;
+
+  if (Platform.OS !== 'web') {
+    return new Promise((resolve, reject) => {
+      if (!ref.current) return reject(new Error("Couldn't prepare your signature. Please try again."));
+      ref.current.toDataURL((base64) => resolve(`data:image/png;base64,${base64}`), { width, height });
+    });
+  }
+
+  // Web preview: draw the same SVG onto a canvas.
+  const paths = signature.paths
+    .map((d) => `<path d="${d}" fill="none" stroke="#1C1C22" stroke-width="${signatureStroke(box)}" stroke-linecap="round" stroke-linejoin="round"/>`)
+    .join('');
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="${box.x} ${box.y} ${Math.max(box.w, 1)} ${Math.max(box.h, 1)}">${paths}</svg>`;
+  return new Promise((resolve, reject) => {
+    const img = new globalThis.Image();
+    img.onload = () => {
+      const canvas = document.createElement('canvas');
+      canvas.width = width;
+      canvas.height = height;
+      canvas.getContext('2d')?.drawImage(img, 0, 0, width, height);
+      resolve(canvas.toDataURL('image/png'));
+    };
+    img.onerror = () => reject(new Error("Couldn't prepare your signature. Please try again."));
+    img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+  });
 }

@@ -54,7 +54,8 @@
           "photosPermission": "Women Skills Hub needs your photos so you can add pictures and videos of your practical work to a certificate request.",
           "cameraPermission": "Women Skills Hub needs your camera so you can take pictures and videos of your practical work for a certificate request."
         }
-      ]
+      ],
+      "expo-sharing"
     ],
     "experiments": {
       "typedRoutes": true,
