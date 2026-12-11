@@ -42,6 +42,8 @@ type Actions = {
   /** Signs in with the website account. Throws ApiError with a message to show. */
   signIn: (email: string, password: string) => Promise<void>;
   signOut: () => void;
+  /** Deletes the account on the website, then signs out here. Throws with a message to show. */
+  deleteAccount: () => Promise<void>;
   /** Reloads everything from the website, sending notes written offline first. */
   refresh: () => Promise<void>;
   setWifiOnly: (v: boolean) => void;
@@ -214,6 +216,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
       },
       // Downloads are kept on sign-out; they stay locked until the same student signs in again.
       signOut: () => {
+        void signOutSession();
+        signOutLocal();
+      },
+      deleteAccount: async () => {
+        await api('/account/delete', { body: { confirm: 'DELETE' } });
+        // The website has already signed every phone out; clear this one's session too.
         void signOutSession();
         signOutLocal();
       },

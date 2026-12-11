@@ -9,8 +9,9 @@ import { colors, fontFamily } from '@/theme';
 
 /** Design "15 Delete account". */
 export default function DeleteAccount() {
-  const { courses, signOut } = useApp();
+  const { courses, deleteAccount } = useApp();
   const [confirm, setConfirm] = useState('');
+  const [busy, setBusy] = useState(false);
   const ready = confirm.trim() === 'DELETE';
 
   const remove = () =>
@@ -19,8 +20,15 @@ export default function DeleteAccount() {
       {
         text: 'Delete',
         style: 'destructive',
-        // Calls the website's account-deletion endpoint once it exists; for now it signs out.
-        onPress: signOut,
+        onPress: async () => {
+          setBusy(true);
+          try {
+            await deleteAccount();
+          } catch (e) {
+            setBusy(false);
+            Alert.alert("Couldn't delete your account", e instanceof Error ? e.message : 'Please try again.');
+          }
+        },
       },
     ]);
 
@@ -32,12 +40,12 @@ export default function DeleteAccount() {
         <Footer border={false}>
           <Pressable
             accessibilityRole="button"
-            accessibilityState={{ disabled: !ready }}
-            disabled={!ready}
+            accessibilityState={{ disabled: !ready || busy }}
+            disabled={!ready || busy}
             onPress={remove}
             style={({ pressed }) => ({ height: 52, borderRadius: 12, backgroundColor: pressed ? '#A11F25' : colors.danger, opacity: ready ? 1 : 0.5, alignItems: 'center', justifyContent: 'center' })}>
             <Txt size={16} weight={600} color={colors.white}>
-              Delete my account
+              {busy ? 'Deleting…' : 'Delete my account'}
             </Txt>
           </Pressable>
           <OutlineButton label="Keep my account" height={48} onPress={() => back('/profile')} />
@@ -55,7 +63,7 @@ export default function DeleteAccount() {
           Delete your account?
         </Txt>
         <Txt size={15} lh={1.5} color={colors.body}>
-          This permanently deletes your Women Skills Hub account, on the app and the website. It can&apos;t be undone.
+          This permanently deletes your Women Skills Hub account, on the app and the website. It can&apos;t be undone. Your reviews and practical work stay on the website.
         </Txt>
       </View>
 
@@ -65,7 +73,7 @@ export default function DeleteAccount() {
         </Txt>
         <Loss icon="bookOpen" text={`Access to your ${courses.length} paid courses`} />
         <Loss icon="award" text="Your certificates and certificate requests" />
-        <Loss icon="penLine" text="Progress, notes and reviews" />
+        <Loss icon="penLine" text="Your progress and notes" />
         <Loss icon="download" text="All lessons downloaded on this phone" />
       </View>
 
