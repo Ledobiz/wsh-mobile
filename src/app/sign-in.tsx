@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { Alert, KeyboardAvoidingView, Platform, Pressable, ScrollView, TextInput, View } from 'react-native';
 import { SvgXml } from 'react-native-svg';
 
+import { Icon } from '@/components/Icon';
 import { Txt } from '@/components/Txt';
 import { PrimaryButton, useBottomPad, useTopPad } from '@/components/ui';
 import { useApp } from '@/data/store';
@@ -28,6 +29,7 @@ export default function SignIn() {
   const { signIn } = useApp();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -91,22 +93,33 @@ export default function SignIn() {
                 </Txt>
               </Pressable>
             </View>
-            <TextInput
-              value={password}
-              onChangeText={(v) => {
-                setPassword(v);
-                setError(null);
-              }}
-              onSubmitEditing={submit}
-              returnKeyType="go"
-              placeholder="Enter your password"
-              placeholderTextColor={colors.placeholder}
-              secureTextEntry
-              autoComplete="password"
-              textContentType="password"
-              accessibilityLabel="Password"
-              style={input}
-            />
+            <View style={{ justifyContent: 'center' }}>
+              <TextInput
+                value={password}
+                onChangeText={(v) => {
+                  setPassword(v);
+                  setError(null);
+                }}
+                onSubmitEditing={submit}
+                returnKeyType="go"
+                placeholder="Enter your password"
+                placeholderTextColor={colors.placeholder}
+                secureTextEntry={!showPassword}
+                autoCapitalize="none"
+                autoCorrect={false}
+                autoComplete="password"
+                textContentType="password"
+                accessibilityLabel="Password"
+                style={[input, { paddingRight: 48 }]}
+              />
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={showPassword ? 'Hide password' : 'Show password'}
+                onPress={() => setShowPassword((v) => !v)}
+                style={{ position: 'absolute', right: 2, width: 44, height: 44, alignItems: 'center', justifyContent: 'center' }}>
+                <Icon name={showPassword ? 'eyeOff' : 'eye'} size={20} color={colors.muted} />
+              </Pressable>
+            </View>
           </View>
           {error ? (
             <Txt size={14} lh={1.45} color={colors.danger} accessibilityRole="alert" accessibilityLiveRegion="polite">
