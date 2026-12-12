@@ -1,11 +1,11 @@
-import type { ReactNode } from 'react';
+import { useEffect, type ReactNode } from 'react';
 import { Alert, Pressable, View } from 'react-native';
 
 import { Icon, type IconName } from '@/components/Icon';
 import { Txt } from '@/components/Txt';
 import { Badge, Screen, SectionLabel, Toggle, go } from '@/components/ui';
-import { stats } from '@/data/sample';
-import { formatSize, savedLessons, useApp } from '@/data/store';
+import { formatBytes, useDownloads } from '@/data/downloads';
+import { useApp } from '@/data/store';
 import { links, openSite, SITE } from '@/lib/links';
 import { colors } from '@/theme';
 
@@ -15,7 +15,12 @@ export default function Profile() {
   const certificatesReady = courses.filter((c) => c.certificate.kind === 'approved').length;
   const reviewsToWrite = courses.filter((c) => c.progressPct >= 100 && !c.hasReview).length;
   const initials = `${student.firstName[0] ?? ''}${student.lastName[0] ?? ''}`.toUpperCase();
-  const savedMb = courses.reduce((n, c) => n + savedLessons(c).reduce((m, l) => m + l.sizeMb, 0), 0);
+  const { usedBytes, phones, loadPhones, managePhones, removeAll } = useDownloads();
+  // How many phones hold saved lessons; quietly skipped when offline.
+  useEffect(() => {
+    loadPhones().catch(() => {});
+  }, [loadPhones]);
+  const phonesWithLessons = phones ? phones.filter((p) => p.hasDownloads).length : null;
   const firstToReview = courses.find((c) => c.progressPct >= 100 && !c.hasReview);
 
   const confirmLogout = () =>
@@ -67,13 +72,13 @@ export default function Profile() {
           </Txt>
           <Toggle value={wifiOnly} onChange={setWifiOnly} label="Download on Wi-Fi only" />
         </View>
-        <Row label="Devices with downloads" value={`${stats.devices.used} of ${stats.devices.max}`} onPress={() => {}} />
+        <Row label="Devices with downloads" value={phonesWithLessons === null ? undefined : `${phonesWithLessons} of 2`} onPress={() => void managePhones()} />
         <Pressable
           accessibilityRole="button"
           onPress={() =>
             Alert.alert('Delete all downloads?', 'Saved lessons will be removed from this phone. You can download them again.', [
               { text: 'Cancel', style: 'cancel' },
-              { text: 'Delete', style: 'destructive' },
+              { text: 'Delete', style: 'destructive', onPress: () => void removeAll() },
             ])
           }
           style={({ pressed }) => ({ height: 46, paddingHorizontal: 14, flexDirection: 'row', alignItems: 'center', gap: 12, backgroundColor: pressed ? colors.chip : colors.white })}>
@@ -82,7 +87,7 @@ export default function Profile() {
             Delete all downloads
           </Txt>
           <Txt size={13} color={colors.muted}>
-            {formatSize(savedMb)}
+            {formatBytes(usedBytes)}
           </Txt>
         </Pressable>
       </Group>

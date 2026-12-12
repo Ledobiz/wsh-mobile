@@ -1,17 +1,20 @@
 import { useEvent, useEventListener } from 'expo';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useNetworkState } from 'expo-network';
+import * as ScreenOrientation from 'expo-screen-orientation';
 import { StatusBar } from 'expo-status-bar';
 import { useVideoPlayer, VideoView, type VideoPlayer } from 'expo-video';
 import { useEffect, useEffectEvent, useRef, useState } from 'react';
-import { Pressable, ScrollView, useWindowDimensions, View } from 'react-native';
+import { ActivityIndicator, BackHandler, Pressable, ScrollView, useWindowDimensions, View } from 'react-native';
 
 import { Icon, type IconName } from '@/components/Icon';
 import { NoteSheet } from '@/components/NoteSheet';
 import { Txt } from '@/components/Txt';
 import { Footer, PrimaryButton, back, go, useTopPad } from '@/components/ui';
+import { useDownloads } from '@/data/downloads';
 import { allLessons, moduleOf, useApp, useCourse } from '@/data/store';
 import type { Course, Lesson } from '@/data/types';
+import { offlineMessage } from '@/lib/offline';
 import { useLessonProtection } from '@/lib/protect';
 import { clock, useLessonStream } from '@/lib/video';
 import { colors } from '@/theme';
@@ -51,14 +54,39 @@ function LessonPlayer({ courseId, lessonId, startWithNote }: { courseId: string;
   const player = useVideoPlayer(null, (p) => {
     p.timeUpdateEventInterval = 0.5;
   });
-  const stream = useLessonStream(lesson, offline);
+  // A saved lesson plays from the phone (no data used); others stream from the website.
+  const { playableUri, licence } = useDownloads();
+  const localUri = lesson.download === 'saved' ? playableUri(lesson.id) : null;
+  const remote = useLessonStream(lesson, offline || !!localUri);
+  const stream = localUri
+    ? { url: localUri, error: null }
+    : offline && lesson.download === 'saved'
+      ? { url: null, error: offlineMessage(licence) }
+      : remote;
 
   // Load the signed stream, then pick up where the student stopped (unless they'd finished).
   const resumeAt = useRef(lesson.status === 'completed' ? 0 : lesson.positionSeconds ?? 0);
+  // The phone's player can fail after the address loads (e.g. the video host refuses it).
+  // Show that instead of a silent black screen; development builds add the player's reason.
+  // The error belongs to the address that failed, so a new address starts clean.
+  const [failed, setFailed] = useState<{ url: string | null; message: string } | null>(null);
+  const playError = failed && failed.url === stream.url ? failed.message : null;
+  const showPlayError = (reason?: string) => {
+    console.warn('[player] video failed:', reason);
+    setFailed({ url: stream.url, message: `This video couldn't play. Please try again.${__DEV__ && reason ? `\n\n${reason}` : ''}` });
+  };
   useEffect(() => {
-    if (stream.url) void player.replaceAsync({ uri: stream.url }).then(() => player.play());
+    if (stream.url) {
+      player
+        .replaceAsync({ uri: stream.url })
+        .then(() => player.play())
+        .catch((e: unknown) => showPlayError(e instanceof Error ? e.message : String(e)));
+    }
+    // showPlayError is fresh each render; the one from this address's render is the right one.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [player, stream.url]);
-  useEventListener(player, 'statusChange', ({ status }) => {
+  useEventListener(player, 'statusChange', ({ status, error }) => {
+    if (status === 'error') return showPlayError(error?.message);
     if (status !== 'readyToPlay' || resumeAt.current < 5) return;
     seekTo(player, resumeAt.current);
     resumeAt.current = 0;
@@ -70,6 +98,9 @@ function LessonPlayer({ courseId, lessonId, startWithNote }: { courseId: string;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [lesson.id]);
   const { isPlaying } = useEvent(player, 'playingChange', { isPlaying: player.playing });
+  // "loading" covers both the first load and buffering mid-lesson.
+  const { status } = useEvent(player, 'statusChange', { status: player.status });
+  const loadingVideo = !stream.error && !playError && (!stream.url || status === 'loading');
   const { currentTime } = useEvent(player, 'timeUpdate', { currentTime: player.currentTime, currentLiveTimestamp: null, currentOffsetFromLive: null, bufferedPosition: 0 });
   const [speed, setSpeed] = useState(0);
   // "Add note" pauses the video and pins the note to that moment.
@@ -105,9 +136,28 @@ function LessonPlayer({ courseId, lessonId, startWithNote }: { courseId: string;
   const videoRef = useRef<VideoView>(null);
   const [barWidth, setBarWidth] = useState(1);
 
-  const { width } = useWindowDimensions();
-  const paddingTop = useTopPad(52);
-  const videoHeight = Math.round((width * 219) / 390);
+  const { width, height } = useWindowDimensions();
+  const portraitTop = useTopPad(52);
+  // The student can turn the video sideways; the rest of the app stays upright.
+  const [wantLandscape, setWantLandscape] = useState(false);
+  const wide = width > height;
+  const rotate = (toLandscape: boolean) => {
+    setWantLandscape(toLandscape);
+    ScreenOrientation.lockAsync(toLandscape ? ScreenOrientation.OrientationLock.LANDSCAPE : ScreenOrientation.OrientationLock.PORTRAIT_UP).catch(() => {});
+  };
+  // Back upright when leaving the player.
+  useEffect(() => () => void ScreenOrientation.lockAsync(ScreenOrientation.OrientationLock.PORTRAIT_UP).catch(() => {}), []);
+  // In landscape, Android's back button turns the phone upright before it leaves the lesson.
+  useEffect(() => {
+    if (!wantLandscape) return;
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      rotate(false);
+      return true;
+    });
+    return () => sub.remove();
+  }, [wantLandscape]);
+  const paddingTop = wide ? 0 : portraitTop;
+  const videoHeight = wide ? height : Math.round((width * 219) / 390);
   const duration = player.duration || (lesson.minutes ?? 0) * 60;
   const pct = duration ? Math.min(100, (currentTime / duration) * 100) : 0;
 
@@ -127,7 +177,7 @@ function LessonPlayer({ courseId, lessonId, startWithNote }: { courseId: string;
 
   return (
     <View style={{ flex: 1, backgroundColor: colors.white }}>
-      <StatusBar style="light" />
+      <StatusBar style="light" hidden={wide} />
       <View style={{ backgroundColor: colors.dark, paddingTop }}>
         {offline ? (
           <View accessibilityRole="alert" style={{ flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 8, paddingHorizontal: 14, backgroundColor: colors.amber }}>
@@ -156,7 +206,7 @@ function LessonPlayer({ courseId, lessonId, startWithNote }: { courseId: string;
           <Pressable accessibilityRole="button" accessibilityLabel={offline ? 'Back to downloads' : 'Back to course'} onPress={toCourse} style={{ position: 'absolute', top: 10, left: 10, width: 40, height: 40, borderRadius: 12, backgroundColor: 'rgba(0,0,0,0.35)', alignItems: 'center', justifyContent: 'center' }}>
             <Icon name="chevronLeft" size={20} color={colors.white} />
           </Pressable>
-          {!offline && lesson.download === 'saved' ? (
+          {!offline && localUri ? (
             <View style={{ position: 'absolute', top: 16, right: 12, flexDirection: 'row', alignItems: 'center', gap: 5, paddingVertical: 4, paddingHorizontal: 9, borderRadius: 99, backgroundColor: 'rgba(0,0,0,0.4)' }}>
               <Icon name="shield" size={12} color="#7FD9A9" strokeWidth={2.4} />
               <Txt size={11} weight={600} color={colors.white}>
@@ -165,10 +215,14 @@ function LessonPlayer({ courseId, lessonId, startWithNote }: { courseId: string;
             </View>
           ) : null}
 
-          {stream.error ? (
+          {stream.error || playError ? (
             <Txt size={13} lh={1.45} color="#E9E4EE" align="center" accessibilityRole="alert" style={{ maxWidth: 260 }}>
-              {stream.error}
+              {stream.error ?? playError}
             </Txt>
+          ) : loadingVideo ? (
+            <View accessible accessibilityRole="progressbar" accessibilityLabel="Loading video" style={{ width: 60, height: 60, borderRadius: 30, backgroundColor: 'rgba(255,255,255,0.16)', alignItems: 'center', justifyContent: 'center' }}>
+              <ActivityIndicator size="large" color={colors.white} />
+            </View>
           ) : (
             <Pressable
               accessibilityRole="button"
@@ -214,6 +268,9 @@ function LessonPlayer({ courseId, lessonId, startWithNote }: { courseId: string;
                     {SPEEDS[speed]}x
                   </Txt>
                 </Pressable>
+                <Pressable accessibilityRole="button" accessibilityLabel={wantLandscape ? 'Turn to portrait' : 'Turn to landscape'} hitSlop={8} onPress={() => rotate(!wantLandscape)}>
+                  <Icon name="smartphone" size={18} color={colors.white} style={{ transform: [{ rotate: wantLandscape ? '0deg' : '90deg' }] }} />
+                </Pressable>
                 <Pressable accessibilityRole="button" accessibilityLabel="Full screen" hitSlop={8} onPress={() => videoRef.current?.enterFullscreen()}>
                   <Icon name="maximize" size={18} color={colors.white} />
                 </Pressable>
@@ -223,6 +280,7 @@ function LessonPlayer({ courseId, lessonId, startWithNote }: { courseId: string;
         </View>
       </View>
 
+      {wide ? null : (
       <ScrollView style={{ flex: 1 }} contentContainerStyle={{ gap: 16, paddingTop: 18, paddingHorizontal: 20, paddingBottom: 20 }}>
         <View>
           <Txt size={13} color={colors.muted}>
@@ -283,6 +341,7 @@ function LessonPlayer({ courseId, lessonId, startWithNote }: { courseId: string;
           </>
         )}
       </ScrollView>
+      )}
 
       {noteAt !== null ? (
         <NoteSheet
@@ -293,9 +352,11 @@ function LessonPlayer({ courseId, lessonId, startWithNote }: { courseId: string;
         />
       ) : null}
 
-      <Footer>
-        <PrimaryButton label="Mark complete & continue" iconRight="chevronRight" onPress={finish} flat={offline} />
-      </Footer>
+      {wide ? null : (
+        <Footer>
+          <PrimaryButton label="Mark complete & continue" iconRight="chevronRight" onPress={finish} flat={offline} />
+        </Footer>
+      )}
     </View>
   );
 }

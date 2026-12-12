@@ -5,6 +5,7 @@ import { clearCache, readCache, writeCache } from '@/lib/cache';
 import { openSite } from '@/lib/links';
 import { uploadAll, type UploadedAsset, type UploadSource } from '@/lib/uploads';
 
+import { DownloadsProvider, useDownloadsOptional } from './downloads';
 import type { ApiCourse, ApiHome, ApiNote, ApiNotification, ApiProgress, ApiReview } from './api-types';
 import { noteTimestamp, noteWhen, toCourse, toNote, toNotification, toPractical, toStudent } from './mappers';
 import type { AppNotification, Course, Lesson, Note, Practical, Student } from './types';
@@ -70,7 +71,7 @@ type Actions = {
 const Ctx = createContext<(State & Actions) | null>(null);
 
 const EMPTY_HOME: Home = { continueCourseId: null, lessonsDoneThisWeek: 0, practicals: [] };
-const NO_STUDENT: Student = { id: '', firstName: '', lastName: '', email: '', since: '' };
+const NO_STUDENT: Student = { id: '', userId: '', firstName: '', lastName: '', email: '', since: '' };
 
 const signedOut = (restored: boolean): Omit<State, 'wifiOnly' | 'quality'> => ({
   restored,
@@ -140,34 +141,51 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   const load = useCallback(async (savedNotes?: Note[]) => {
     try {
-      await flushNotes(savedNotes);
-      const [list, home, notes, notifications, reviews, certificates] = await Promise.all([
-        api<{ courses: ApiCourse[] }>('/courses?include=modules'),
-        api<ApiHome>('/home'),
-        api<{ notes: ApiNote[] }>('/notes'),
-        api<{ notifications: ApiNotification[] }>('/notifications'),
-        api<{ reviews: ApiReview[] }>('/reviews'),
-        api<{ certificates: { courseId: string; downloadPath: string | null }[] }>('/certificates'),
-      ]);
-      const pdfs = new Map(certificates.certificates.flatMap((c) => (c.downloadPath ? [[c.courseId, c.downloadPath] as const] : [])));
-      const loaded = {
-        courses: list.courses.map(toCourse).map((c) =>
-          c.certificate.kind === 'approved' && pdfs.has(c.id) ? { ...c, certificate: { ...c.certificate, downloadPath: pdfs.get(c.id) } } : c,
-        ),
-        home: {
-          continueCourseId: home.continueCourse?.id ?? null,
-          lessonsDoneThisWeek: home.stats.lessonsDoneThisWeek,
-          practicals: home.practicals.map(toPractical),
-        },
-        notes: notes.notes.map(toNote),
-        notifications: notifications.notifications.map(toNotification),
-        reviews: reviews.reviews,
+      await flushNotes(savedNotes).catch((e) => console.warn('[load] notes not synced', e));
+      // Only the course list is essential. If a side request fails, its part keeps the data
+      // already on the phone, so one hiccup never hides the student's courses.
+      const failed: { path: string; message: string }[] = [];
+      const part = async <T, R>(path: string, map: (data: T) => R): Promise<R | undefined> => {
+        try {
+          return map(await api<T>(path));
+        } catch (e) {
+          console.warn(`[load] ${path} failed:`, e instanceof ApiError ? `${e.status} ${e.code} ${e.message}` : e);
+          failed.push({ path: path.split('?')[0], message: messageOf(e) });
+          return undefined;
+        }
       };
+      const [courses, home, notes, notifications, reviews, pdfs] = await Promise.all([
+        part('/courses?include=modules', (d: { courses: ApiCourse[] }) => d.courses.map(toCourse)),
+        part('/home', (d: ApiHome) => ({
+          continueCourseId: d.continueCourse?.id ?? null,
+          lessonsDoneThisWeek: d.stats.lessonsDoneThisWeek,
+          practicals: d.practicals.map(toPractical),
+        })),
+        part('/notes', (d: { notes: ApiNote[] }) => d.notes.map(toNote)),
+        part('/notifications', (d: { notifications: ApiNotification[] }) => d.notifications.map(toNotification)),
+        part('/reviews', (d: { reviews: ApiReview[] }) => d.reviews),
+        part('/certificates', (d: { certificates: { courseId: string; downloadPath: string | null }[] }) =>
+          new Map(d.certificates.flatMap((c) => (c.downloadPath ? [[c.courseId, c.downloadPath] as const] : []))),
+        ),
+      ]);
+      const withPdfs = courses?.map((c) =>
+        c.certificate.kind === 'approved' && pdfs?.has(c.id) ? { ...c, certificate: { ...c.certificate, downloadPath: pdfs.get(c.id) } } : c,
+      );
+      // In development builds the error names the request that failed, to make problems easy to find.
+      const loadError = courses ? null : __DEV__ ? failed.map((f) => `${f.path}: ${f.message}`).join('\n') : failed[0].message;
       setState((s) => {
         if (!s.signedIn) return s;
         // Notes still waiting to sync stay on top.
         const waiting = s.notes.filter((n) => n.pendingSync);
-        return { ...s, ...loaded, notes: [...waiting, ...loaded.notes], loadError: null };
+        return {
+          ...s,
+          ...(withPdfs && { courses: withPdfs }),
+          ...(home && { home }),
+          ...(notes && { notes: [...waiting, ...notes] }),
+          ...(notifications && { notifications }),
+          ...(reviews && { reviews }),
+          loadError,
+        };
       });
     } catch (e) {
       setState((s) => ({ ...s, loadError: messageOf(e) }));
@@ -330,13 +348,22 @@ export function AppProvider({ children }: { children: ReactNode }) {
     };
   }, [state, load, signOutLocal, settleNote]);
 
-  return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
+  return (
+    <Ctx.Provider value={value}>
+      <DownloadsProvider signedIn={state.signedIn} userId={state.student.userId} wifiOnly={state.wifiOnly} courses={state.courses}>
+        {children}
+      </DownloadsProvider>
+    </Ctx.Provider>
+  );
 }
 
+/** The app's data. Lessons carry their saved / downloading state from the downloads store. */
 export function useApp() {
   const v = useContext(Ctx);
-  if (!v) throw new Error('useApp must be used inside <AppProvider>');
-  return v;
+  const courses = useDownloadsOptional()?.courses;
+  const merged = useMemo(() => (v && courses && courses !== v.courses ? { ...v, courses } : v), [v, courses]);
+  if (!merged) throw new Error('useApp must be used inside <AppProvider>');
+  return merged;
 }
 
 export function useCourse(id: string | undefined) {

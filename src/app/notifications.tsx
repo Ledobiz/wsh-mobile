@@ -1,6 +1,7 @@
 import type { Href } from 'expo-router';
 import { Pressable, View } from 'react-native';
 
+import { EmptyState } from '@/components/EmptyState';
 import { Icon, type IconName } from '@/components/Icon';
 import { Txt } from '@/components/Txt';
 import { BackHeader, Screen, SectionLabel, back, go } from '@/components/ui';
@@ -39,6 +40,11 @@ export default function Notifications() {
         />
       </View>
 
+      {notifications.length === 0 ? (
+        <View style={{ paddingHorizontal: 20 }}>
+          <EmptyState icon="bell" title="You're all caught up" body="News about your lessons, reviews and certificates will show up here." />
+        </View>
+      ) : null}
       {today.length ? <Group label="Today" items={today} first /> : null}
       {earlier.length ? <Group label="Earlier" items={earlier} /> : null}
 

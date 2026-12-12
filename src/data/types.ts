@@ -18,6 +18,8 @@ export type Lesson = {
   watchedPct?: number;
   download: DownloadState;
   downloadPct?: number;
+  /** A download the student paused. */
+  downloadPaused?: boolean;
   /** Where the student stopped in the video, to resume from there. */
   positionSeconds?: number;
   /** "Did you understand this lesson?": true = yes, false = not quite. */
@@ -34,7 +36,6 @@ export type Module = {
 export type CertificateState =
   /** The course doesn't award a certificate. */
   | { kind: 'none' }
-  | { kind: 'locked'; lessonsLeft: number }
   | { kind: 'needs_review' }
   | { kind: 'ready' }
   | { kind: 'pending' }
@@ -49,6 +50,8 @@ export type Course = {
   category: string;
   tint: string;
   tintInk: string;
+  /** The course picture from the website, if it has one. */
+  thumbnail?: string;
   progressPct: number;
   completedOn?: string;
   telegramGroup?: string;
@@ -90,7 +93,10 @@ export type AppNotification = {
 };
 
 export type Student = {
+  /** The faint id drawn over videos, e.g. "WSH-1A2B3C4D". */
   id: string;
+  /** The website account's id (saved-lesson licences name it). */
+  userId: string;
   firstName: string;
   lastName: string;
   email: string;

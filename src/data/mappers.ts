@@ -36,9 +36,7 @@ function toCertificate(c: ApiCourse): CertificateState {
   const cert = c.certificate;
   if (!cert) return { kind: 'none' };
   if (cert.kind === 'approved') return { kind: 'approved', approvedOn: shortDate(cert.approvedOn) };
-  if (cert.kind === 'pending' || cert.kind === 'needs_changes') return cert;
-  // As in the app design, the certificate opens once every lesson is done.
-  if (!c.completed) return { kind: 'locked', lessonsLeft: Math.max(1, c.progress.total - c.progress.completed) };
+  // As on the website, finishing every lesson isn't required: some students took the class on Telegram.
   return cert;
 }
 
@@ -51,6 +49,7 @@ export function toCourse(c: ApiCourse, index: number): Course {
     category: c.category ?? '',
     tint,
     tintInk,
+    thumbnail: c.thumbnail ?? undefined,
     progressPct: c.completed ? 100 : Math.min(99, c.progress.pct),
     completedOn: c.completedOn ? shortDate(c.completedOn) : undefined,
     telegramGroup: c.telegramUrl ? `${c.title} group` : undefined,
@@ -73,6 +72,7 @@ export function toStudent(u: ApiUser): Student {
   const parts = (u.name ?? '').trim().split(/\s+/).filter(Boolean);
   return {
     id: u.watermark,
+    userId: u.id,
     firstName: parts[0] ?? '',
     lastName: parts.slice(1).join(' '),
     email: u.email,

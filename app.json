@@ -3,7 +3,7 @@
     "name": "Women Skills Hub",
     "slug": "wsh-mobile",
     "version": "1.0.0",
-    "orientation": "portrait",
+    "orientation": "default",
     "icon": "./assets/images/icon.png",
     "scheme": "womenskillshub",
     "userInterfaceStyle": "light",

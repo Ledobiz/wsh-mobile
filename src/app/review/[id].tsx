@@ -2,6 +2,7 @@ import { useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 import { Alert, Pressable, View } from 'react-native';
 
+import { CourseThumb } from '@/components/CourseThumb';
 import { Icon } from '@/components/Icon';
 import { PhotoThumb, ReviewInput, StarRating, pickPhotos } from '@/components/review';
 import { Txt } from '@/components/Txt';
@@ -48,7 +49,7 @@ export default function ReviewSubmit() {
       <BackHeader title="Rate your course" size={22} onBack={() => back('/profile')} />
 
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, padding: 12, borderRadius: 14, backgroundColor: colors.white, borderWidth: 1, borderColor: colors.borderSoft }}>
-        <View style={{ width: 48, height: 48, borderRadius: 12, backgroundColor: course.tint }} />
+        <CourseThumb course={course} height={48} />
         <View style={{ flex: 1 }}>
           <Txt size={15} weight={600}>
             {course.title}

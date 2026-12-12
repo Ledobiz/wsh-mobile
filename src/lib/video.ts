@@ -8,8 +8,8 @@ type Stream = { type: 'hls' | 'embed'; url: string; expiresAt: string };
 
 /**
  * The signed address to stream a lesson, fetched from the website each time the player
- * opens (it expires after a few hours). Saved lessons will play from the encrypted file
- * on the phone instead, once offline downloads exist.
+ * opens (it expires after a few hours). Saved lessons play from their file on the phone
+ * instead (see the player), so `offline` is also true for them.
  */
 export function useLessonStream(lesson: Lesson, offline: boolean) {
   const [result, setResult] = useState<{ lessonId: string; url: string | null; error: string | null } | null>(null);

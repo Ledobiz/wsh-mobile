@@ -1,39 +1,64 @@
 import { useLocalSearchParams } from 'expo-router';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Pressable, View } from 'react-native';
 
 import { Icon } from '@/components/Icon';
 import { Txt } from '@/components/Txt';
 import { PrimaryButton, Sheet, Toggle, back } from '@/components/ui';
-import { stats } from '@/data/sample';
-import { allLessons, formatSize, useApp, useCourse } from '@/data/store';
+import { formatBytes, useDownloads } from '@/data/downloads';
+import { allLessons, useApp, useCourse } from '@/data/store';
 import type { Lesson } from '@/data/types';
 import { colors } from '@/theme';
 
-/** HD files are about 2.4× the size of standard ones. */
-const HD_FACTOR = 2.4;
+type Sizes = ReturnType<typeof useDownloads>['sizes'];
 
-const notSaved = (lessons: Lesson[]) => lessons.filter((l) => l.download !== 'saved' && l.status !== 'locked');
-const mbOf = (lessons: Lesson[]) => lessons.reduce((n, l) => n + l.sizeMb, 0);
+/** Video lessons that can be saved now: open, not saved or on the way, and with a file to save. */
+const toSave = (lessons: Lesson[], sizes: Sizes) =>
+  lessons.filter((l) => l.kind === 'video' && l.status !== 'locked' && l.download === 'none' && sizes[l.id]?.standard);
+const bytesOf = (lessons: Lesson[], sizes: Sizes, hd: boolean) =>
+  lessons.reduce((n, l) => n + ((hd ? sizes[l.id]?.hd : null) ?? sizes[l.id]?.standard ?? 0), 0);
 
 /** Design "06 Download for offline" sheet. */
 export default function DownloadSheet() {
   const { id, module } = useLocalSearchParams<{ id: string; module?: string }>();
   const course = useCourse(id);
   const { wifiOnly, setWifiOnly, quality, setQuality } = useApp();
+  const { sizes, loadSizes, save, space, usedBytes } = useDownloads();
   const mod = course.modules.find((m) => m.id === module) ?? course.modules.find((m) => m.lessons.some((l) => l.status === 'current'));
   const [scope, setScope] = useState<'course' | 'module'>(module ? 'module' : 'course');
 
-  const courseLessons = notSaved(allLessons(course));
-  const moduleLessons = mod ? notSaved(mod.lessons) : [];
+  // Sizes come from the website (it checks the video files), once per course.
+  const known = allLessons(course).some((l) => sizes[l.id]);
+  const [sizeState, setSizeState] = useState<'loading' | 'ready' | string>(known ? 'ready' : 'loading');
+  useEffect(() => {
+    let live = true;
+    loadSizes(course.id).then(
+      () => live && setSizeState('ready'),
+      (e: unknown) => live && !known && setSizeState(e instanceof Error ? e.message : "Couldn't check the lesson sizes."),
+    );
+    return () => {
+      live = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [course.id]);
+
+  const courseLessons = toSave(allLessons(course), sizes);
+  const moduleLessons = mod ? toSave(mod.lessons, sizes) : [];
   const chosen = scope === 'course' ? courseLessons : moduleLessons;
-  const factor = quality === 'high' ? HD_FACTOR : 1;
-  const chosenMb = mbOf(chosen) * factor;
+  const hd = quality === 'high';
+  const size = (lessons: Lesson[], asHd = hd) => formatBytes(bytesOf(lessons, sizes, asHd));
+  const chosenBytes = bytesOf(chosen, sizes, hd);
   const close = () => back({ pathname: '/course/[id]', params: { id: course.id } });
+  const start = () => {
+    if (save(course.id, chosen.map((l) => l.id), hd ? 'hd' : 'standard')) close();
+  };
 
   // Storage bar: other apps, lessons already saved, and this download.
-  const totalGb = stats.storage.freeGb / (1 - stats.storage.otherAppsPct / 100 - 0.09);
-  const newPct = Math.min(30, (chosenMb / 1000 / totalGb) * 100);
+  const total = space.total || 1; // unknown storage hides the bar below
+  const pctOf = (bytes: number) => Math.max(0, Math.min(100, (bytes / total) * 100));
+  const lessonsPct = pctOf(usedBytes);
+  const otherPct = Math.min(100 - lessonsPct, pctOf(space.total - space.free - usedBytes));
+  const newPct = Math.min(100 - otherPct - lessonsPct, pctOf(chosenBytes));
 
   return (
     <Sheet onClose={close}>
@@ -56,9 +81,9 @@ export default function DownloadSheet() {
           <Txt size={14} weight={600}>
             What to download
           </Txt>
-          <Radio on={scope === 'course'} onPress={() => setScope('course')} title="Whole course" sub={`${courseLessons.length} lessons · ${formatSize(mbOf(courseLessons) * factor)}`} />
+          <Radio on={scope === 'course'} onPress={() => setScope('course')} title="Whole course" sub={sizeState === 'ready' ? `${courseLessons.length} lessons · ${size(courseLessons)}` : '…'} />
           {mod && moduleLessons.length ? (
-            <Radio on={scope === 'module'} onPress={() => setScope('module')} title={`Module ${mod.number} only`} sub={`${moduleLessons.length} lessons · ${formatSize(mbOf(moduleLessons) * factor)}`} />
+            <Radio on={scope === 'module'} onPress={() => setScope('module')} title={`Module ${mod.number} only`} sub={`${moduleLessons.length} lessons · ${size(moduleLessons)}`} />
           ) : null}
         </View>
 
@@ -69,8 +94,8 @@ export default function DownloadSheet() {
           <View accessibilityRole="radiogroup" style={{ flexDirection: 'row', gap: 4, padding: 4, borderRadius: 12, backgroundColor: colors.segment }}>
             {(
               [
-                ['standard', 'Standard', `Saves data · ${formatSize(mbOf(chosen))}`],
-                ['high', 'High (HD)', `Sharper · ${formatSize(mbOf(chosen) * HD_FACTOR)}`],
+                ['standard', 'Standard', `Saves data · ${size(chosen, false)}`],
+                ['high', 'High (HD)', `Sharper · ${size(chosen, true)}`],
               ] as const
             ).map(([q, title, sub]) => {
               const on = quality === q;
@@ -100,18 +125,20 @@ export default function DownloadSheet() {
           <Toggle value={wifiOnly} onChange={setWifiOnly} large label="Download on Wi-Fi only" />
         </View>
 
+        {/* Hidden where the phone's storage can't be read (the web preview). */}
+        {space.total > 0 ? (
         <View style={{ gap: 6 }}>
           <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
             <Txt size={13} color={colors.muted}>
               Phone storage
             </Txt>
             <Txt size={13} weight={500}>
-              {stats.storage.freeGb} GB free
+              {formatBytes(space.free)} free
             </Txt>
           </View>
           <View style={{ height: 8, borderRadius: 99, backgroundColor: colors.borderSoft, flexDirection: 'row', overflow: 'hidden' }}>
-            <View style={{ width: `${stats.storage.otherAppsPct}%`, backgroundColor: '#A1A1AA' }} />
-            <View style={{ width: '9%', backgroundColor: colors.primary }} />
+            <View style={{ width: `${otherPct}%`, backgroundColor: '#A1A1AA' }} />
+            <View style={{ width: `${lessonsPct}%`, backgroundColor: colors.primary }} />
             <View style={{ width: `${newPct}%`, backgroundColor: colors.amber }} />
           </View>
           <View style={{ flexDirection: 'row', gap: 14, flexWrap: 'wrap' }}>
@@ -120,15 +147,26 @@ export default function DownloadSheet() {
             <Legend color={colors.amber} label="This download" />
           </View>
         </View>
+        ) : null}
 
         <View style={{ flexDirection: 'row', gap: 10, padding: 12, borderRadius: 12, backgroundColor: '#FAF9FB' }}>
           <Icon name="lock" size={20} color={colors.primary} />
           <Txt size={13} lh={1.45} color={colors.body} style={{ flex: 1 }}>
-            Lessons are saved encrypted inside this app. They won&apos;t show in your gallery or files and can&apos;t be shared or played anywhere else.
+            Lessons are saved privately inside this app. They won&apos;t show in your gallery or files and can&apos;t be shared from the app.
           </Txt>
         </View>
 
-        <PrimaryButton label={`Download ${chosen.length} lessons`} icon="download" disabled={chosen.length === 0} onPress={close} />
+        {sizeState !== 'ready' && sizeState !== 'loading' ? (
+          <Txt size={13} color={colors.danger} accessibilityRole="alert">
+            {sizeState}
+          </Txt>
+        ) : null}
+        <PrimaryButton
+          label={sizeState === 'loading' ? 'Checking lesson sizes…' : chosen.length === 0 ? 'Nothing left to save' : `Download ${chosen.length} ${chosen.length === 1 ? 'lesson' : 'lessons'}`}
+          icon="download"
+          disabled={sizeState !== 'ready' || chosen.length === 0}
+          onPress={start}
+        />
       </View>
     </Sheet>
   );

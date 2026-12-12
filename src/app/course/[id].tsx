@@ -6,7 +6,8 @@ import Svg, { Circle } from 'react-native-svg';
 import { Icon } from '@/components/Icon';
 import { Txt } from '@/components/Txt';
 import { Card, ProgressBar, Screen, back, go } from '@/components/ui';
-import { allLessons, formatSize, lessonCount, lessonsDone, lessonMeta, savedLessons, useApp, useCourse } from '@/data/store';
+import { formatBytes, useDownloads } from '@/data/downloads';
+import { allLessons, lessonCount, lessonsDone, lessonMeta, savedLessons, useApp, useCourse } from '@/data/store';
 import type { Course, Lesson, Module } from '@/data/types';
 import { colors } from '@/theme';
 
@@ -16,6 +17,8 @@ export default function CourseScreen() {
   const course = useCourse(id);
   const saved = savedLessons(course).length;
   const total = lessonCount(course);
+  // Only videos are saved for offline; PDFs open from the website.
+  const videos = allLessons(course).filter((l) => l.kind === 'video').length;
   const needMb = allLessons(course)
     .filter((l) => l.download !== 'saved')
     .reduce((n, l) => n + l.sizeMb, 0);
@@ -41,7 +44,7 @@ export default function CourseScreen() {
         </View>
       </View>
 
-      {saved < total ? (
+      {saved < videos ? (
         <Pressable
           accessibilityRole="button"
           onPress={() => go({ pathname: '/download/[id]', params: { id: course.id } })}
@@ -52,7 +55,7 @@ export default function CourseScreen() {
               Download course for offline
             </Txt>
             <Txt size={14} lh={1.3} color={colors.primaryOnDark}>
-              {saved} of {total} saved{needMb ? ` · ${formatSize(needMb)} more needed` : ''}
+              {saved} of {videos} saved{needMb ? ` · ${formatBytes(needMb * 1_000_000)} more needed` : ''}
             </Txt>
           </View>
           <Icon name="chevronRight" size={18} color={colors.white} />
@@ -77,7 +80,7 @@ export default function CourseScreen() {
 
 function ModuleBlock({ course, module: m, open, onToggle, first }: { course: Course; module: Module; open: boolean; onToggle: () => void; first: boolean }) {
   const done = m.lessons.every((l) => l.status === 'completed');
-  const allSaved = m.lessons.every((l) => l.download === 'saved');
+  const allSaved = m.lessons.every((l) => l.kind !== 'video' || l.download === 'saved');
   return (
     <View style={{ borderTopWidth: first ? 0 : 1, borderTopColor: colors.borderSoft }}>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, paddingRight: 14, backgroundColor: open ? colors.primaryTint : colors.white, borderBottomWidth: open ? 1 : 0, borderBottomColor: colors.borderSoft }}>
@@ -139,11 +142,10 @@ function LessonRow({ course, lesson: l }: { course: Course; lesson: Lesson }) {
   if (locked) sub = l.lockedReason ?? 'Locked';
   else if (current && l.minutesLeft) sub = `${lessonMeta(l)} · ${l.minutesLeft} min left`;
   else if (l.download === 'downloading') {
-    sub = `Downloading · ${l.downloadPct ?? 0}% of ${l.sizeMb} MB`;
+    sub = `${l.downloadPaused ? 'Paused' : 'Downloading'} · ${l.downloadPct ?? 0}% of ${formatBytes(l.sizeMb * 1_000_000)}`;
     subColor = colors.primary;
     subWeight = 500;
-  } else if (l.download === 'queued') sub = `Waiting to download · ${l.sizeMb} MB`;
-  else if (l.kind === 'pdf') sub = l.sizeMb ? `PDF · ${l.sizeMb} MB · opens in app only` : 'PDF';
+  } else if (l.download === 'queued') sub = `Waiting to download${l.sizeMb ? ` · ${formatBytes(l.sizeMb * 1_000_000)}` : ''}`;
 
   return (
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingRight: 14, backgroundColor: current ? colors.primaryLight : colors.white, opacity: locked ? 0.85 : 1 }}>
@@ -163,7 +165,7 @@ function LessonRow({ course, lesson: l }: { course: Course; lesson: Lesson }) {
           </Txt>
         </View>
       </Pressable>
-      <DownloadControl lesson={l} />
+      {l.kind === 'video' && !locked ? <DownloadControl course={course} lesson={l} /> : null}
     </View>
   );
 }
@@ -180,7 +182,9 @@ function StatusIcon({ lesson: l }: { lesson: Lesson }) {
   return <Icon name="circle" size={20} color="#A1A1AA" />;
 }
 
-function DownloadControl({ lesson: l }: { lesson: Lesson }) {
+function DownloadControl({ course, lesson: l }: { course: Course; lesson: Lesson }) {
+  const { quality } = useApp();
+  const { save, pause, resume, cancel } = useDownloads();
   if (l.download === 'saved')
     return (
       <View accessibilityLabel="Saved offline" style={{ width: 36, height: 36, borderRadius: 10, backgroundColor: colors.successBg, alignItems: 'center', justifyContent: 'center' }}>
@@ -190,23 +194,27 @@ function DownloadControl({ lesson: l }: { lesson: Lesson }) {
   if (l.download === 'downloading') {
     const c = 2 * Math.PI * 15;
     return (
-      <Pressable accessibilityRole="button" accessibilityLabel="Pause download" style={{ width: 36, height: 36, alignItems: 'center', justifyContent: 'center' }}>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={l.downloadPaused ? 'Resume download' : 'Pause download'}
+        onPress={() => (l.downloadPaused ? resume(l.id) : pause(l.id))}
+        style={{ width: 36, height: 36, alignItems: 'center', justifyContent: 'center' }}>
         <Svg width={32} height={32} viewBox="0 0 36 36" style={{ position: 'absolute', left: 2, top: 2 }}>
           <Circle cx={18} cy={18} r={15} fill="none" stroke={colors.borderSoft} strokeWidth={3} />
           <Circle cx={18} cy={18} r={15} fill="none" stroke={colors.primary} strokeWidth={3} strokeLinecap="round" strokeDasharray={`${((l.downloadPct ?? 0) / 100) * c} ${c}`} transform="rotate(-90 18 18)" />
         </Svg>
-        <Icon name="pause" size={12} color={colors.primary} />
+        <Icon name={l.downloadPaused ? 'play' : 'pause'} size={12} color={colors.primary} />
       </Pressable>
     );
   }
   if (l.download === 'queued')
     return (
-      <Pressable accessibilityRole="button" accessibilityLabel="Cancel download" style={{ width: 36, height: 36, borderRadius: 10, backgroundColor: colors.chip, alignItems: 'center', justifyContent: 'center' }}>
+      <Pressable accessibilityRole="button" accessibilityLabel="Cancel download" onPress={() => cancel(l.id)} style={{ width: 36, height: 36, borderRadius: 10, backgroundColor: colors.chip, alignItems: 'center', justifyContent: 'center' }}>
         <Icon name="clock" size={16} color={colors.muted} strokeWidth={2.2} />
       </Pressable>
     );
   return (
-    <Pressable accessibilityRole="button" accessibilityLabel={`Download lesson ${l.code}`} style={{ width: 36, height: 36, borderRadius: 10, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.white, alignItems: 'center', justifyContent: 'center' }}>
+    <Pressable accessibilityRole="button" accessibilityLabel={`Download lesson ${l.code}`} onPress={() => save(course.id, [l.id], quality === 'high' ? 'hd' : 'standard')} style={{ width: 36, height: 36, borderRadius: 10, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.white, alignItems: 'center', justifyContent: 'center' }}>
       <Icon name="download" size={18} color={colors.primary} strokeWidth={2.2} />
     </Pressable>
   );

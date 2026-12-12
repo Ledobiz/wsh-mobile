@@ -1,6 +1,8 @@
 import { useState } from 'react';
 import { Pressable, View } from 'react-native';
 
+import { CourseThumb } from '@/components/CourseThumb';
+import { EmptyState } from '@/components/EmptyState';
 import { Icon } from '@/components/Icon';
 import { Txt } from '@/components/Txt';
 import { Card, ProgressBar, Screen, SmallButton, go } from '@/components/ui';
@@ -48,6 +50,20 @@ export default function MyCourses() {
         })}
       </View>
 
+      {tab === 'progress' && inProgress.length === 0 ? (
+        completed.length > 0 ? (
+          <EmptyState icon="partyPopper" title="All caught up" body="You've finished every course on your account. Rewatch any lesson from Completed." action={{ label: 'See completed courses', onPress: () => setTab('completed') }} />
+        ) : (
+          <NoCourses />
+        )
+      ) : null}
+
+      {tab === 'completed' && completed.length === 0 ? (
+        <EmptyState icon="award" title="No completed courses yet" body="Finish every lesson in a course and it moves here, ready for your certificate." />
+      ) : null}
+
+      {tab === 'all' && courses.length === 0 ? <NoCourses /> : null}
+
       {tab === 'progress' ? (
         <View style={{ gap: 18 }}>
           {inProgress.map((c, i) => (i === 0 ? <FeaturedCourse key={c.id} course={c} /> : <CompactCourse key={c.id} course={c} />))}
@@ -72,7 +88,7 @@ export default function MyCourses() {
                 accessibilityRole="button"
                 onPress={() => openCourse(c)}
                 style={({ pressed }) => ({ flexDirection: 'row', gap: 12, alignItems: 'center', padding: 12, borderRadius: 16, backgroundColor: pressed ? colors.primaryTint : colors.white, borderWidth: 1, borderColor: colors.borderSoft })}>
-                <View style={{ width: 52, height: 52, borderRadius: 12, backgroundColor: c.tint }} />
+                <CourseThumb course={c} height={52} />
                 <View style={{ flex: 1, gap: 6, minWidth: 0 }}>
                   <Txt size={15} weight={600}>
                     {c.title}
@@ -93,15 +109,33 @@ export default function MyCourses() {
   );
 }
 
+function NoCourses() {
+  const { refresh } = useApp();
+  const [checking, setChecking] = useState(false);
+  return (
+    <EmptyState
+      icon="bookOpen"
+      title="No courses yet"
+      body="Courses on your account show up here, ready to watch and save for offline."
+      action={{
+        label: checking ? 'Checking…' : 'Just paid? Refresh my courses',
+        icon: 'refresh',
+        onPress: async () => {
+          setChecking(true);
+          await refresh();
+          setChecking(false);
+        },
+      }}
+    />
+  );
+}
+
 function FeaturedCourse({ course: c }: { course: Course }) {
   const next = currentLesson(c);
   const saved = savedLessons(c).length;
   return (
     <Pressable accessibilityRole="button" onPress={() => openCourse(c)} style={{ borderRadius: 18, backgroundColor: colors.white, borderWidth: 1, borderColor: colors.borderSoft, overflow: 'hidden', boxShadow: shadows.card }}>
-      <View style={{ height: 120, backgroundColor: c.tint, alignItems: 'center', justifyContent: 'center' }}>
-        <Txt size={13} color={c.tintInk}>
-          Course thumbnail
-        </Txt>
+      <CourseThumb course={c} width="100%" height={120} radius={0}>
         {saved > 0 ? (
           <View style={{ position: 'absolute', top: 10, left: 10, flexDirection: 'row', alignItems: 'center', gap: 5, paddingVertical: 5, paddingHorizontal: 9, borderRadius: 99, backgroundColor: colors.white }}>
             <Icon name="download" size={13} color={colors.primary} strokeWidth={2.4} />
@@ -110,7 +144,7 @@ function FeaturedCourse({ course: c }: { course: Course }) {
             </Txt>
           </View>
         ) : null}
-      </View>
+      </CourseThumb>
       <View style={{ paddingTop: 14, paddingHorizontal: 16, paddingBottom: 16, gap: 8 }}>
         <Txt size={12} weight={600} color={colors.muted} upper ls={0.06}>
           {c.category}
@@ -141,11 +175,7 @@ function CompactCourse({ course: c }: { course: Course }) {
       accessibilityRole="button"
       onPress={() => openCourse(c)}
       style={({ pressed }) => ({ flexDirection: 'row', gap: 14, alignItems: 'center', padding: 14, borderRadius: 18, backgroundColor: pressed ? colors.primaryTint : colors.white, borderWidth: 1, borderColor: colors.borderSoft })}>
-      <View style={{ width: 76, height: 76, borderRadius: 12, backgroundColor: c.tint, alignItems: 'center', justifyContent: 'center' }}>
-        <Txt size={11} color={c.tintInk}>
-          Thumb
-        </Txt>
-      </View>
+      <CourseThumb course={c} height={76} />
       <View style={{ flex: 1, gap: 6, minWidth: 0 }}>
         <Txt size={12} weight={600} color={colors.muted} upper ls={0.06}>
           {c.category}
@@ -211,7 +241,7 @@ function CompletedCourse({ course: c }: { course: Course }) {
         <SmallButton label="Rewatch lessons" variant="outline" onPress={() => openCourse(c)} />
       </>
     );
-  } else if (cert.kind === 'none' || cert.kind === 'locked') {
+  } else if (cert.kind === 'none') {
     status = (
       <Txt size={12} color={colors.muted} style={{ marginTop: 4 }}>
         Completed {c.completedOn}
@@ -237,7 +267,7 @@ function CompletedCourse({ course: c }: { course: Course }) {
   return (
     <Card radius={18} style={{ padding: 14, gap: 12 }}>
       <Pressable accessibilityRole="button" onPress={() => openCourse(c)} style={{ flexDirection: 'row', gap: 14, alignItems: 'center' }}>
-        <View style={{ width: 64, height: 64, borderRadius: 12, backgroundColor: c.tint }} />
+        <CourseThumb course={c} height={64} />
         <View style={{ flex: 1, minWidth: 0 }}>
           <Txt size={16} weight={600}>
             {c.title}

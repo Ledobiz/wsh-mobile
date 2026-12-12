@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Alert, Pressable, Share, View } from 'react-native';
 
+import { EmptyState } from '@/components/EmptyState';
 import { Icon } from '@/components/Icon';
 import { Txt } from '@/components/Txt';
 import { BackHeader, Badge, Screen, back, go } from '@/components/ui';
@@ -10,7 +11,7 @@ import { openCertificatePdf } from '@/lib/certificate-file';
 import { SITE, openSite } from '@/lib/links';
 import { colors } from '@/theme';
 
-const ORDER = { approved: 0, needs_changes: 1, needs_review: 2, ready: 2, pending: 3, locked: 4, none: 5 } as const;
+const ORDER = { approved: 0, needs_changes: 1, needs_review: 2, ready: 2, pending: 3, none: 4 } as const;
 
 /** Design "12 Certificates". */
 export default function Certificates() {
@@ -21,6 +22,9 @@ export default function Certificates() {
   return (
     <Screen top={52} gap={14}>
       <BackHeader title="Certificates" onBack={() => back('/profile')} />
+      {sorted.length === 0 ? (
+        <EmptyState icon="award" title="No certificates yet" body="Courses that come with a certificate show here. Finish the lessons, review the course, then request yours." />
+      ) : null}
       {sorted.map((c) => (
         <CertificateCard key={c.id} course={c} />
       ))}
@@ -114,7 +118,7 @@ function CertificateCard({ course: c }: { course: Course }) {
               {c.title}
             </Txt>
             <Txt size={12} color={colors.muted}>
-              All lessons done. Send your practical to get certified.
+              {c.progressPct === 100 ? 'All lessons done. ' : ''}Send your practical to get certified.
             </Txt>
           </View>
           <Badge label="Ready" bg={colors.successBg} color={colors.successInk} />
@@ -152,20 +156,7 @@ function CertificateCard({ course: c }: { course: Course }) {
     );
   }
 
-  if (cert.kind !== 'locked') return null;
-  return (
-    <View style={{ borderRadius: 18, backgroundColor: colors.white, borderWidth: 1, borderStyle: 'dashed', borderColor: colors.borderDashed, padding: 14, flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-      <Icon name="lock" size={20} color={colors.muted} />
-      <View style={{ flex: 1 }}>
-        <Txt size={15} weight={600}>
-          {c.title}
-        </Txt>
-        <Txt size={12} color={colors.muted}>
-          Finish {cert.lessonsLeft} more {cert.lessonsLeft === 1 ? 'lesson' : 'lessons'} to request
-        </Txt>
-      </View>
-    </View>
-  );
+  return null;
 }
 
 function Btn({ label, solid, onPress }: { label: string; solid?: boolean; onPress: () => void }) {

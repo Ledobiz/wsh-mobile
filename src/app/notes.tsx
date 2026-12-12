@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Pressable, ScrollView, TextInput, View } from 'react-native';
 
+import { EmptyState } from '@/components/EmptyState';
 import { Icon } from '@/components/Icon';
 import { Txt } from '@/components/Txt';
 import { BackHeader, back, go, useBottomPad, useTopPad } from '@/components/ui';
@@ -57,6 +58,12 @@ export default function Notes() {
             <FilterChip key={c.id} label={c.shortTitle} on={filter === c.id} onPress={() => setFilter(c.id)} />
           ))}
         </View>
+
+        {notes.length === 0 ? (
+          <EmptyState icon="penLine" title="No notes yet" body="Tap Add note while watching a lesson to keep a thought pinned to that moment in the video." />
+        ) : shown.length === 0 ? (
+          <EmptyState icon="search" title="No matching notes" body="No notes match your search. Try different words or another course." />
+        ) : null}
 
         {shown.map((n) => (
           <Pressable

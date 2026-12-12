@@ -10,6 +10,7 @@ import { Hind_500Medium } from '@expo-google-fonts/hind';
 import { Playball_400Regular } from '@expo-google-fonts/playball';
 import { ZillaSlab_700Bold } from '@expo-google-fonts/zilla-slab';
 import { Stack } from 'expo-router/stack';
+import * as ScreenOrientation from 'expo-screen-orientation';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect, useState } from 'react';
@@ -20,6 +21,8 @@ import { AppProvider, useApp } from '@/data/store';
 import { colors } from '@/theme';
 
 SplashScreen.preventAutoHideAsync();
+// The app is upright everywhere; only the video player can turn sideways (it unlocks this itself).
+ScreenOrientation.lockAsync(ScreenOrientation.OrientationLock.PORTRAIT_UP).catch(() => {});
 
 /** How long the branded splash ("Getting your lessons ready") stays up after fonts load. */
 const SPLASH_MS = 1200;

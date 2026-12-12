@@ -35,6 +35,8 @@ export class ApiError extends Error {
     public status: number,
     public code: string,
     message: string,
+    /** Extra facts some errors carry, e.g. the phones for `device_limit`. */
+    public details?: any,
   ) {
     super(message);
     this.name = 'ApiError';
@@ -61,6 +63,9 @@ async function deviceId() {
   }
   return id;
 }
+
+/** This phone's id, as the website knows it (saved-lesson licences name it). */
+export const phoneId = () => deviceId();
 
 async function device() {
   return {
@@ -95,7 +100,7 @@ async function send(path: string, init: { method?: string; body?: unknown; token
   }
   const json = await res.json().catch(() => null);
   if (json?.ok) return json.data;
-  throw new ApiError(res.status, json?.error?.code ?? 'server_error', json?.error?.message ?? 'Something went wrong. Please try again.');
+  throw new ApiError(res.status, json?.error?.code ?? 'server_error', json?.error?.message ?? 'Something went wrong. Please try again.', json?.error?.details);
 }
 
 /** Swaps the refresh token for a new pair. Only one swap runs at a time. */
