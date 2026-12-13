@@ -54,3 +54,25 @@ Join our community of developers creating universal apps.
 
 - [Expo on GitHub](https://github.com/expo/expo): View our open source platform and contribute.
 - [Discord community](https://chat.expo.dev): Chat with Expo users and ask questions.
+
+### Building for releases
+
+- For test release on Android
+```bash
+eas build --platform android --profile development 
+```
+
+- For production release on Android
+```bash
+eas build --platform android
+```
+
+- For test release on IOS
+```bash
+eas build --platform ios --profile development 
+```
+
+- For production release on IOS
+```bash
+eas build --platform ios
+```
