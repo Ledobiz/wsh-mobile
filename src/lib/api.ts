@@ -173,6 +173,13 @@ export async function signInWithPassword(email: string, password: string): Promi
   return data.user;
 }
 
+/** Signs in with an ID token from Google's account picker (see lib/google.ts). */
+export async function signInWithGoogle(idToken: string): Promise<ApiUser> {
+  const data = await send('/auth/google', { body: { idToken, device: await device() } });
+  await save({ accessToken: data.accessToken, refreshToken: data.refreshToken, user: data.user });
+  return data.user;
+}
+
 /** Signs this phone out on the server (best effort) and forgets the session. */
 export async function signOutSession() {
   const token = session?.accessToken;

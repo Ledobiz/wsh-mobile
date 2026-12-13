@@ -8,6 +8,7 @@ import { Icon } from '@/components/Icon';
 import { Txt } from '@/components/Txt';
 import { PrimaryButton, useBottomPad, useTopPad } from '@/components/ui';
 import { useApp } from '@/data/store';
+import { googleAvailable, pickGoogleAccount } from '@/lib/google';
 import { links, openSite } from '@/lib/links';
 import { colors, fontFamily } from '@/theme';
 
@@ -27,7 +28,7 @@ const input = {
 
 /** Design "01 Sign in". */
 export default function SignIn() {
-  const { signIn } = useApp();
+  const { signIn, signInGoogle } = useApp();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -44,6 +45,23 @@ export default function SignIn() {
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Something went wrong. Please try again.');
       setBusy(false);
+    }
+  };
+
+  const [googleBusy, setGoogleBusy] = useState(false);
+  const continueWithGoogle = async () => {
+    if (busy || googleBusy) return;
+    if (!googleAvailable) return Alert.alert('Coming soon', 'For now, sign in with your email address and password.');
+    setGoogleBusy(true);
+    setError(null);
+    try {
+      const idToken = await pickGoogleAccount();
+      // She closed Google's account picker: nothing to do.
+      if (idToken) await signInGoogle(idToken);
+      else setGoogleBusy(false);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Something went wrong. Please try again.');
+      setGoogleBusy(false);
     }
   };
   const paddingTop = useTopPad(64);
@@ -127,7 +145,7 @@ export default function SignIn() {
               {error}
             </Txt>
           ) : null}
-          <PrimaryButton label={busy ? 'Signing in…' : 'Sign in'} onPress={submit} disabled={busy} style={{ marginTop: 4 }} />
+          <PrimaryButton label={busy ? 'Signing in…' : 'Sign in'} onPress={submit} disabled={busy || googleBusy} style={{ marginTop: 4 }} />
         </View>
 
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, marginVertical: 22 }}>
@@ -140,8 +158,9 @@ export default function SignIn() {
 
         <Pressable
           accessibilityRole="button"
-          // Google sign-in needs the app's Google client ids; it comes with the store builds.
-          onPress={() => Alert.alert('Coming soon', 'For now, sign in with your email address and password.')}
+          accessibilityState={{ disabled: busy || googleBusy, busy: googleBusy }}
+          onPress={continueWithGoogle}
+          disabled={busy || googleBusy}
           style={({ pressed }) => ({
             height: 52,
             borderRadius: 12,
@@ -155,7 +174,7 @@ export default function SignIn() {
           })}>
           <SvgXml xml={GOOGLE_G} width={18} height={18} />
           <Txt size={15} weight={500}>
-            Continue with Google
+            {googleBusy ? 'Signing in with Google…' : 'Continue with Google'}
           </Txt>
         </Pressable>
 

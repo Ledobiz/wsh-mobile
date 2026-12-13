@@ -1,8 +1,9 @@
 import { useNetworkState } from 'expo-network';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 
-import { api, ApiError, restoreSession, setSessionEndedHandler, signInWithPassword, signOutSession, updateStoredUser, type ApiUser } from '@/lib/api';
+import { api, ApiError, restoreSession, setSessionEndedHandler, signInWithGoogle, signInWithPassword, signOutSession, updateStoredUser, type ApiUser } from '@/lib/api';
 import { clearCache, readCache, writeCache } from '@/lib/cache';
+import { googleSignOut } from '@/lib/google';
 import { openSite } from '@/lib/links';
 import { pushSignIn, pushSignOut } from '@/lib/push';
 import { uploadAll, type UploadedAsset, type UploadSource } from '@/lib/uploads';
@@ -64,6 +65,8 @@ export type CertificateDraft = { name: string; signaturePng: string; files: Uplo
 type Actions = {
   /** Signs in with the website account. Throws ApiError with a message to show. */
   signIn: (email: string, password: string) => Promise<void>;
+  /** Signs in with the Google account chosen in Google's picker. Throws ApiError with a message to show. */
+  signInGoogle: (idToken: string) => Promise<void>;
   signOut: () => void;
   /** Saves profile changes on the website and returns the updated account. Throws with a message to show. */
   updateProfile: (draft: ProfileDraft) => Promise<ApiUser>;
@@ -292,6 +295,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   const signOutLocal = useCallback(() => {
     pushSignOut();
+    googleSignOut();
     clearCache();
     setState((s) => ({ ...s, ...signedOut(true) }));
   }, []);
@@ -323,6 +327,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
       ...state,
       signIn: async (email, password) => {
         const user: ApiUser = await signInWithPassword(email, password);
+        setState((s) => ({ ...s, signedIn: true, restored: true, startup: 'ready', student: toStudent(user), loadError: null }));
+        await load();
+      },
+      signInGoogle: async (idToken) => {
+        const user: ApiUser = await signInWithGoogle(idToken);
         setState((s) => ({ ...s, signedIn: true, restored: true, startup: 'ready', student: toStudent(user), loadError: null }));
         await load();
       },
