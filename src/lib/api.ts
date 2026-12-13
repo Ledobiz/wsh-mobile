@@ -162,6 +162,11 @@ export async function restoreSession(): Promise<ApiUser | null> {
   }
 }
 
+/** A call that needs no sign-in, e.g. asking for a password code. */
+export function publicApi<T = any>(path: string, body: unknown): Promise<T> {
+  return send(path, { body });
+}
+
 export async function signInWithPassword(email: string, password: string): Promise<ApiUser> {
   const data = await send('/auth/sign-in', { body: { email: email.trim(), password, device: await device() } });
   await save({ accessToken: data.accessToken, refreshToken: data.refreshToken, user: data.user });

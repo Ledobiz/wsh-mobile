@@ -39,7 +39,8 @@ function CertificateCard({ course: c }: { course: Course }) {
   const [opening, setOpening] = useState(false);
 
   if (cert.kind === 'approved') {
-    const link = `${SITE}/learners/certificates`;
+    // Anyone with this link can confirm the certificate is genuine.
+    const link = cert.verifyPath ? `${SITE}${cert.verifyPath}` : `${SITE}/learners/certificates`;
     return (
       <View style={{ borderRadius: 18, backgroundColor: colors.white, borderWidth: 1, borderColor: colors.borderSoft, padding: 14, gap: 12 }}>
         <View style={{ height: 108, borderRadius: 12, borderWidth: 2, borderColor: colors.primary, backgroundColor: colors.white, alignItems: 'center', justifyContent: 'center', gap: 4 }}>
@@ -61,6 +62,11 @@ function CertificateCard({ course: c }: { course: Course }) {
           <Txt size={12} weight={600} color={colors.success}>
             Approved · {cert.approvedOn}
           </Txt>
+          {cert.code ? (
+            <Txt size={12} color={colors.muted} selectable>
+              Certificate ID: {cert.code}
+            </Txt>
+          ) : null}
         </View>
         <View style={{ flexDirection: 'row', gap: 10 }}>
           <Btn
@@ -79,7 +85,7 @@ function CertificateCard({ course: c }: { course: Course }) {
               }
             }}
           />
-          <Btn label="Share link" onPress={() => Share.share({ message: `My ${c.title} certificate from Women Skills Hub: ${link}` })} />
+          <Btn label="Share link" onPress={() => Share.share({ message: cert.code ? `My ${c.title} certificate from Women Skills Hub (ID ${cert.code}). Check it here: ${link}` : `My ${c.title} certificate from Women Skills Hub: ${link}` })} />
         </View>
       </View>
     );

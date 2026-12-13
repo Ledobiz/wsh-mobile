@@ -4,7 +4,6 @@ import * as WebBrowser from 'expo-web-browser';
 export const SITE = 'https://womenskillshub.com';
 
 export const links = {
-  forgotPassword: `${SITE}/forgot-password`,
   contact: `${SITE}/contact-us`,
 };
 

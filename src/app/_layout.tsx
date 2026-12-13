@@ -20,6 +20,7 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { WithOfflineBar } from '@/components/OfflineBar';
 import { SplashView } from '@/components/SplashView';
 import { AppProvider, useApp } from '@/data/store';
+import { useDownloadNoticeTaps } from '@/lib/download-notice';
 import { usePushNotifications } from '@/lib/push';
 import { colors } from '@/theme';
 
@@ -59,6 +60,7 @@ function Navigator() {
   const { signedIn, refresh } = useApp();
   // A tapped push opens its screen; one that arrives while the app is open refreshes the list.
   usePushNotifications(refresh);
+  useDownloadNoticeTaps();
   // The video player shows its own offline notice and can fill the screen sideways.
   const inPlayer = useSegments()[0] === 'player';
   return (
@@ -67,6 +69,7 @@ function Navigator() {
       <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.background } }}>
         <Stack.Protected guard={!signedIn}>
           <Stack.Screen name="sign-in" />
+          <Stack.Screen name="forgot-password" />
         </Stack.Protected>
         <Stack.Protected guard={signedIn}>
           <Stack.Screen name="(tabs)" />

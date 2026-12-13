@@ -229,12 +229,16 @@ export function AppProvider({ children }: { children: ReactNode }) {
         part('/notes', (d: { notes: ApiNote[] }) => d.notes.map(toNote)),
         part('/notifications', (d: { notifications: ApiNotification[] }) => d.notifications.map(toNotification)),
         part('/reviews', (d: { reviews: ApiReview[] }) => d.reviews),
-        part('/certificates', (d: { certificates: { courseId: string; downloadPath: string | null }[] }) =>
-          new Map(d.certificates.flatMap((c) => (c.downloadPath ? [[c.courseId, c.downloadPath] as const] : []))),
+        part('/certificates', (d: { certificates: { courseId: string; downloadPath: string | null; code?: string | null; verifyPath?: string | null }[] }) =>
+          new Map(
+            d.certificates.flatMap((c) =>
+              c.downloadPath ? [[c.courseId, { downloadPath: c.downloadPath, code: c.code ?? undefined, verifyPath: c.verifyPath ?? undefined }] as const] : [],
+            ),
+          ),
         ),
       ]);
       const withPdfs = courses?.map((c) =>
-        c.certificate.kind === 'approved' && pdfs?.has(c.id) ? { ...c, certificate: { ...c.certificate, downloadPath: pdfs.get(c.id) } } : c,
+        c.certificate.kind === 'approved' && pdfs?.has(c.id) ? { ...c, certificate: { ...c.certificate, ...pdfs.get(c.id) } } : c,
       );
       // In development builds the error names the request that failed, to make problems easy to find.
       const loadError = courses ? null : __DEV__ ? failed.map((f) => `${f.path}: ${f.message}`).join('\n') : failed[0].message;

@@ -4,6 +4,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { Alert } from 'react-native';
 
 import { api, ApiError, phoneId } from '@/lib/api';
+import { clearDownloadProgress, showDownloadProgress, showDownloadsDone } from '@/lib/download-notice';
 import {
   deleteFile,
   diskSpace,
@@ -118,6 +119,8 @@ export function DownloadsProvider({ signedIn, userId, wifiOnly, courses, childre
   const running = useRef(false);
   const lastCheckIn = useRef(0);
   const pumpRef = useRef<() => Promise<void>>(async () => {});
+  /** This round of downloads, for the phone's notification panel. */
+  const round = useRef({ total: 0, done: 0, courseId: '' });
   const checkInRef = useRef<() => Promise<void>>(async () => {});
   useEffect(() => {
     wifiRef.current = wifiOnly;
@@ -238,6 +241,7 @@ export function DownloadsProvider({ signedIn, userId, wifiOnly, courses, childre
         lessons: { ...m.lessons, [a.lessonId]: { lessonId: a.lessonId, courseId: a.courseId, bytes, quality: a.quality, savedAt: new Date().toISOString() } },
       }));
       commitActive((list) => list.filter((x) => x.lessonId !== a.lessonId));
+      round.current.done += 1;
       setSpace(diskSpace());
     },
     [commitActive, commitManifest],
@@ -414,6 +418,26 @@ export function DownloadsProvider({ signedIn, userId, wifiOnly, courses, childre
 
   const licence = useMemo<LicenceStatus>(() => (manifest ? licenceStatus(manifest, userId, device, now) : { kind: 'none' }), [manifest, userId, device, now]);
 
+  // Show the downloads in the phone's notification panel too, so students can leave the app.
+  const current = active.find((x) => x.status === 'downloading') ?? active[0];
+  const progressPct = current?.bytes ? Math.min(100, Math.round((current.written / current.bytes) * 100)) : 0;
+  const titleOf = useCallback((courseId: string) => coursesRef.current.find((c) => c.id === courseId)?.title ?? 'your lessons', []);
+  useEffect(() => {
+    const r = round.current;
+    if (!active.length) {
+      if (r.done > 0) void showDownloadsDone(r.done, titleOf(r.courseId));
+      else void clearDownloadProgress();
+      round.current = { total: 0, done: 0, courseId: '' };
+      return;
+    }
+    if (active.every((x) => x.status === 'paused')) {
+      void clearDownloadProgress();
+      return;
+    }
+    const total = Math.max(r.total, r.done + active.length);
+    void showDownloadProgress({ courseTitle: titleOf(current?.courseId ?? r.courseId), done: r.done, total, pct: progressPct, waitingFor });
+  }, [active, current?.courseId, progressPct, waitingFor, titleOf]);
+
   const decorated = useMemo(() => {
     const saved = manifest?.lessons ?? {};
     const byId = new Map(active.map((x) => [x.lessonId, x]));
@@ -467,6 +491,9 @@ export function DownloadsProvider({ signedIn, userId, wifiOnly, courses, childre
           return false;
         }
         cancelled.current = new Set([...cancelled.current].filter((id) => !fresh.includes(id)));
+        if (!activeRef.current.length) round.current = { total: 0, done: 0, courseId };
+        round.current.total += fresh.length;
+        round.current.courseId = courseId;
         commitActive((list) => [...list, ...fresh.map((lessonId) => ({ lessonId, courseId, quality, status: 'queued' as const, bytes: bytesOf(lessonId), written: 0 }))]);
         void pumpRef.current();
         return true;

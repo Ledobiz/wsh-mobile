@@ -1,4 +1,5 @@
 import { Image } from 'expo-image';
+import { router } from 'expo-router';
 import { useState } from 'react';
 import { Alert, KeyboardAvoidingView, Platform, Pressable, ScrollView, TextInput, View } from 'react-native';
 import { SvgXml } from 'react-native-svg';
@@ -87,7 +88,7 @@ export default function SignIn() {
               <Txt size={14} weight={500}>
                 Password
               </Txt>
-              <Pressable accessibilityRole="link" onPress={() => openSite(links.forgotPassword)} hitSlop={8}>
+              <Pressable accessibilityRole="link" onPress={() => router.push({ pathname: '/forgot-password', params: { email: email.trim() } })} hitSlop={8}>
                 <Txt size={13} weight={500} color={colors.primary}>
                   Forgot password?
                 </Txt>

@@ -40,7 +40,16 @@ export type CertificateState =
   | { kind: 'ready' }
   | { kind: 'pending' }
   | { kind: 'needs_changes'; reason: string }
-  | { kind: 'approved'; approvedOn: string; /** Website path of the PDF, which accepts the app's sign-in. */ downloadPath?: string };
+  | {
+      kind: 'approved';
+      approvedOn: string;
+      /** Website path of the PDF, which accepts the app's sign-in. */
+      downloadPath?: string;
+      /** The ID printed on the certificate, e.g. WSH-1A2B-3C4D-5E6F. */
+      code?: string;
+      /** Website path of the public page where anyone can check the certificate. */
+      verifyPath?: string;
+    };
 
 export type Course = {
   id: string;

@@ -1,7 +1,7 @@
 {
   "expo": {
     "name": "Women Skills Hub",
-    "slug": "wsh-mobile",
+    "slug": "women-skills-hub",
     "version": "1.0.0",
     "orientation": "default",
     "icon": "./assets/images/icon.png",
@@ -24,7 +24,10 @@
         "monochromeImage": "./assets/images/android-icon-monochrome.png"
       },
       "allowBackup": false,
-      "predictiveBackGestureEnabled": false
+      "predictiveBackGestureEnabled": false,
+      "blockedPermissions": [
+        "android.permission.RECORD_AUDIO"
+      ]
     },
     "web": {
       "output": "static",
@@ -51,16 +54,27 @@
       [
         "expo-image-picker",
         {
-          "photosPermission": "Women Skills Hub needs your photos so you can add pictures and videos of your practical work to a certificate request.",
-          "cameraPermission": "Women Skills Hub needs your camera so you can take pictures and videos of your practical work for a certificate request."
+          "photosPermission": "Women Skills Hub uses your photos so you can choose a profile picture, add pictures to your course reviews, and add pictures and videos of your practical work to a certificate request.",
+          "cameraPermission": "Women Skills Hub uses your camera so you can take pictures and videos of your practical work for a certificate request.",
+          "microphonePermission": "Women Skills Hub uses your microphone to record sound when you film a video of your practical work for a certificate request."
         }
       ],
       "expo-sharing",
       [
+        "expo-notifications",
+        {
+          "icon": "./assets/images/ic_stat_onesignal_default.png",
+          "color": "#6A1B9A"
+        }
+      ],
+      "./plugins/with-local-notifications-only.js",
+      [
         "onesignal-expo-plugin",
         {
           "mode": "development",
-          "smallIcons": ["./assets/images/ic_stat_onesignal_default.png"],
+          "smallIcons": [
+            "./assets/images/ic_stat_onesignal_default.png"
+          ],
           "smallIconAccentColor": "#6A1B9A"
         }
       ]
@@ -68,6 +82,34 @@
     "experiments": {
       "typedRoutes": true,
       "reactCompiler": true
-    }
+    },
+    "extra": {
+      "router": {
+        "asyncRoutes": {
+          "web": true
+        }
+      },
+      "eas": {
+        "build": {
+          "experimental": {
+            "ios": {
+              "appExtensions": [
+                {
+                  "targetName": "OneSignalNotificationServiceExtension",
+                  "bundleIdentifier": "com.womenskillshub.app.OneSignalNotificationServiceExtension",
+                  "entitlements": {
+                    "com.apple.security.application-groups": [
+                      "group.com.womenskillshub.app.onesignal"
+                    ]
+                  }
+                }
+              ]
+            }
+          }
+        },
+        "projectId": "59a1ce79-1781-45f3-9a5d-78f08d4c0bab"
+      }
+    },
+    "owner": "ledobiz"
   }
 }
