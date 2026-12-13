@@ -1,18 +1,20 @@
 import { useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
-import { Pressable, ScrollView, TextInput, View } from 'react-native';
+import { Alert, Pressable, ScrollView, TextInput, View } from 'react-native';
 
 import { EmptyState } from '@/components/EmptyState';
-import { Icon } from '@/components/Icon';
+import { Icon, type IconName } from '@/components/Icon';
+import { NoteSheet } from '@/components/NoteSheet';
 import { Txt } from '@/components/Txt';
 import { BackHeader, back, go, useBottomPad, usePullToRefresh, useTopPad } from '@/components/ui';
 import { allLessons, currentLesson, useApp } from '@/data/store';
 import type { Note } from '@/data/types';
 import { colors, fontFamily } from '@/theme';
 
-/** Design "11 My notes". From a lesson's Resources it opens on that course's notes. */
+/** Design "11 My notes". From a lesson's My notes button it opens on that course's notes. */
 export default function Notes() {
-  const { notes, courses, home, refresh } = useApp();
+  const { notes, courses, home, refresh, editNote, deleteNote } = useApp();
+  const [editing, setEditing] = useState<Note | null>(null);
   const { course: fromCourse } = useLocalSearchParams<{ course?: string }>();
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState<string | null>(fromCourse ?? null);
@@ -39,6 +41,17 @@ export default function Notes() {
     const lesson = course && (currentLesson(course) ?? allLessons(course).findLast((l) => l.kind === 'video'));
     // Opens the lesson you're on with the note sheet ready.
     if (course && lesson) go({ pathname: '/player/[course]/[lesson]', params: { course: course.id, lesson: lesson.id, note: '1' } });
+  };
+
+  const confirmDelete = (n: Note) => {
+    Alert.alert('Delete this note?', 'It will be removed from your account on all your devices. This can’t be undone.', [
+      { text: 'Cancel', style: 'cancel' },
+      {
+        text: 'Delete',
+        style: 'destructive',
+        onPress: () => void deleteNote(n.id).catch((e: Error) => Alert.alert('Note not deleted', e.message)),
+      },
+    ]);
   };
 
   return (
@@ -93,14 +106,20 @@ export default function Notes() {
             <Txt size={14} lh={1.5} color="#3F3F46">
               {n.text}
             </Txt>
-            {n.pendingSync ? (
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
-                <Icon name="rotateCw" size={13} color={colors.amberMuted} strokeWidth={2.2} />
-                <Txt size={12} color={colors.amberMuted}>
-                  Written offline · will sync
-                </Txt>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+              {n.pendingSync ? (
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5, flexShrink: 1 }}>
+                  <Icon name="rotateCw" size={13} color={colors.amberMuted} strokeWidth={2.2} />
+                  <Txt size={12} color={colors.amberMuted} numberOfLines={1}>
+                    Written offline · will sync
+                  </Txt>
+                </View>
+              ) : null}
+              <View style={{ flexDirection: 'row', gap: 6, marginLeft: 'auto' }}>
+                <NoteAction icon="penLine" label="Edit" onPress={() => setEditing(n)} />
+                <NoteAction icon="trash" label="Delete" danger onPress={() => confirmDelete(n)} />
               </View>
-            ) : null}
+            </View>
           </Pressable>
         ))}
       </ScrollView>
@@ -114,7 +133,35 @@ export default function Notes() {
           New note
         </Txt>
       </Pressable>
+
+      {editing ? (
+        <NoteSheet
+          lesson={[editing.lessonCode, editing.lessonTitle].filter(Boolean).join(' ')}
+          timestamp={editing.timestamp}
+          initialText={editing.text}
+          onSave={(text) => editNote(editing.id, text)}
+          onClose={() => setEditing(null)}
+        />
+      ) : null}
     </View>
+  );
+}
+
+/** Edit or Delete on a note card. */
+function NoteAction({ icon, label, danger, onPress }: { icon: IconName; label: string; danger?: boolean; onPress: () => void }) {
+  const color = danger ? colors.danger : colors.muted;
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={`${label} note`}
+      onPress={onPress}
+      hitSlop={6}
+      style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 5, height: 30, paddingHorizontal: 10, borderRadius: 99, backgroundColor: pressed ? colors.chip : 'transparent', borderWidth: 1, borderColor: colors.borderSoft })}>
+      <Icon name={icon} size={14} color={color} />
+      <Txt size={12} weight={600} color={color}>
+        {label}
+      </Txt>
+    </Pressable>
   );
 }
 

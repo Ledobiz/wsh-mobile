@@ -9,13 +9,38 @@ import { PrimaryButton, Sheet } from './ui';
 /**
  * "Add note" from the Player: a short note pinned to the moment in the video. Built from the
  * app's sheet, input and button styles (the designs show notes, not this composer).
+ * With `initialText` it edits a note instead (from My notes).
  */
-export function NoteSheet({ lesson, timestamp, onSave, onClose }: { lesson: string; timestamp: string; onSave: (text: string) => void; onClose: () => void }) {
-  const [text, setText] = useState('');
-  const save = () => {
-    if (!text.trim()) return;
-    onSave(text);
-    onClose();
+export function NoteSheet({
+  lesson,
+  timestamp,
+  initialText,
+  onSave,
+  onClose,
+}: {
+  lesson: string;
+  timestamp: string;
+  initialText?: string;
+  /** May throw (or reject) with a message to show; the sheet then stays open. */
+  onSave: (text: string) => void | Promise<void>;
+  onClose: () => void;
+}) {
+  const editing = initialText !== undefined;
+  const [text, setText] = useState(initialText ?? '');
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const unchanged = editing && text.trim() === initialText.trim();
+  const save = async () => {
+    if (!text.trim() || saving) return;
+    setSaving(true);
+    setError(null);
+    try {
+      await onSave(text);
+      onClose();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Something went wrong. Please try again.');
+      setSaving(false);
+    }
   };
 
   return (
@@ -26,7 +51,7 @@ export function NoteSheet({ lesson, timestamp, onSave, onClose }: { lesson: stri
             <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 12 }}>
               <View style={{ flex: 1, minWidth: 0 }}>
                 <Txt size={19} weight={700} accessibilityRole="header">
-                  Add a note
+                  {editing ? 'Edit note' : 'Add a note'}
                 </Txt>
                 <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 4 }}>
                   <Icon name="play" size={12} color={colors.primary} />
@@ -52,10 +77,16 @@ export function NoteSheet({ lesson, timestamp, onSave, onClose }: { lesson: stri
               accessibilityLabel="Note"
               style={{ minHeight: 120, borderWidth: 1, borderColor: colors.border, borderRadius: 12, paddingVertical: 12, paddingHorizontal: 14, fontFamily: fontFamily[400], fontSize: 15, lineHeight: Math.round(15 * 1.45), color: colors.foreground, backgroundColor: colors.white }}
             />
-            <Txt size={12} color={colors.muted}>
-              Notes are saved on this phone and sync to your account, even if you&apos;re offline now.
-            </Txt>
-            <PrimaryButton label="Save note" disabled={!text.trim()} onPress={save} />
+            {error ? (
+              <Txt size={13} color={colors.danger} accessibilityRole="alert">
+                {error}
+              </Txt>
+            ) : !editing ? (
+              <Txt size={12} color={colors.muted}>
+                Notes are saved on this phone and sync to your account, even if you&apos;re offline now.
+              </Txt>
+            ) : null}
+            <PrimaryButton label={saving ? 'Saving…' : editing ? 'Save changes' : 'Save note'} disabled={!text.trim() || saving || unchanged} onPress={() => void save()} />
           </View>
         </Sheet>
       </KeyboardAvoidingView>

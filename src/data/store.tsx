@@ -82,6 +82,10 @@ type Actions = {
   submitCertificateRequest: (courseId: string, draft: CertificateDraft) => Promise<void>;
   /** Saves a note on the phone at once, then sends it to the website (later, if offline). */
   addNote: (courseId: string, lessonId: string, text: string, positionSeconds?: number) => void;
+  /** Changes a note's text. Throws with a message to show. */
+  editNote: (noteId: string, text: string) => Promise<void>;
+  /** Deletes a note. Throws with a message to show. */
+  deleteNote: (noteId: string) => Promise<void>;
   /** Marks a lesson done and makes the next open lesson the current one. Returns that next lesson. */
   completeLesson: (courseId: string, lessonId: string, positionSeconds?: number) => Lesson | undefined;
   /** Remembers this lesson as the place to resume. */
@@ -174,9 +178,22 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   /** Replaces a waiting note with the website's copy, or removes it. */
   const settleNote = useCallback((clientId: string, saved: Note | 'drop') => {
+    const local = stateRef.current.notes.find((n) => n.pendingSync && n.clientId === clientId);
+    if (saved !== 'drop') {
+      // Deleted or edited on the phone while it was on its way: do the same on the website.
+      if (!local) {
+        void api(`/notes/${saved.id}`, { method: 'DELETE' }).catch((e) => console.warn('[notes] not deleted', e));
+        return;
+      }
+      if (local.text !== saved.text) {
+        void api(`/notes/${saved.id}`, { method: 'PATCH', body: { text: local.text } }).catch((e) => console.warn('[notes] edit not saved', e));
+        saved = { ...saved, text: local.text };
+      }
+    }
+    const settled = saved;
     setState((s) => ({
       ...s,
-      notes: saved === 'drop' ? s.notes.filter((n) => n.clientId !== clientId || !n.pendingSync) : s.notes.map((n) => (n.pendingSync && n.clientId === clientId ? saved : n)),
+      notes: settled === 'drop' ? s.notes.filter((n) => n.clientId !== clientId || !n.pendingSync) : s.notes.map((n) => (n.pendingSync && n.clientId === clientId ? settled : n)),
     }));
   }, []);
 
@@ -403,6 +420,34 @@ export function AppProvider({ children }: { children: ReactNode }) {
         };
         setState((s) => ({ ...s, notes: [note, ...s.notes] }));
         void sendNote(note).then((saved) => saved && settleNote(clientId, saved));
+      },
+      editNote: async (noteId, text) => {
+        const note = state.notes.find((n) => n.id === noteId);
+        const clean = text.trim();
+        if (!note || !clean) return;
+        // Not on the website yet: it goes up with the new text.
+        if (!note.pendingSync) {
+          try {
+            await api(`/notes/${noteId}`, { method: 'PATCH', body: { text: clean } });
+          } catch (e) {
+            throw new Error(e instanceof ApiError && e.code === 'offline' ? 'You are offline. Connect to the internet to edit this note.' : messageOf(e));
+          }
+        }
+        setState((s) => ({ ...s, notes: s.notes.map((n) => (n.id === noteId ? { ...n, text: clean } : n)) }));
+      },
+      deleteNote: async (noteId) => {
+        const note = state.notes.find((n) => n.id === noteId);
+        if (!note) return;
+        if (!note.pendingSync) {
+          try {
+            await api(`/notes/${noteId}`, { method: 'DELETE' });
+          } catch (e) {
+            // Already gone from the website: just remove it here too.
+            if (!(e instanceof ApiError && e.code === 'note_not_found'))
+              throw new Error(e instanceof ApiError && e.code === 'offline' ? 'You are offline. Connect to the internet to delete this note.' : messageOf(e));
+          }
+        }
+        setState((s) => ({ ...s, notes: s.notes.filter((n) => n.id !== noteId) }));
       },
       openLesson: (lessonId) => {
         void api(`/lessons/${lessonId}/open`, { method: 'POST' }).catch(() => {});
