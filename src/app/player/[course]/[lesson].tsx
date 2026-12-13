@@ -323,7 +323,7 @@ function LessonPlayer({ courseId, lessonId, startWithNote, startAt }: { courseId
               <Chip icon="penLine" label="Add note" bg={colors.chip} fg={colors.foreground} onPress={startNote} />
               <Chip
                 icon="fileText"
-                label="Resources"
+                label="My notes"
                 bg={colors.chip}
                 fg={colors.foreground}
                 onPress={() => go({ pathname: '/notes', params: { course: course.id } })}

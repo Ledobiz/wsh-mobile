@@ -1,7 +1,7 @@
 import { Image } from 'expo-image';
 import { router } from 'expo-router';
 import { useState } from 'react';
-import { Alert, KeyboardAvoidingView, Platform, Pressable, ScrollView, TextInput, View } from 'react-native';
+import { KeyboardAvoidingView, Platform, Pressable, ScrollView, TextInput, View } from 'react-native';
 import { SvgXml } from 'react-native-svg';
 
 import { Icon } from '@/components/Icon';
@@ -51,7 +51,6 @@ export default function SignIn() {
   const [googleBusy, setGoogleBusy] = useState(false);
   const continueWithGoogle = async () => {
     if (busy || googleBusy) return;
-    if (!googleAvailable) return Alert.alert('Coming soon', 'For now, sign in with your email address and password.');
     setGoogleBusy(true);
     setError(null);
     try {
@@ -148,6 +147,9 @@ export default function SignIn() {
           <PrimaryButton label={busy ? 'Signing in…' : 'Sign in'} onPress={submit} disabled={busy || googleBusy} style={{ marginTop: 4 }} />
         </View>
 
+        {/* Only in a build that has Google sign-in set up: no button that can't work. */}
+        {googleAvailable ? (
+        <>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, marginVertical: 22 }}>
           <View style={{ flex: 1, height: 1, backgroundColor: colors.border }} />
           <Txt size={13} color={colors.muted}>
@@ -177,6 +179,8 @@ export default function SignIn() {
             {googleBusy ? 'Signing in with Google…' : 'Continue with Google'}
           </Txt>
         </Pressable>
+        </>
+        ) : null}
 
         <View style={{ flex: 1, minHeight: 24 }} />
         <Txt size={14} lh={1.5} color={colors.muted} align="center">
