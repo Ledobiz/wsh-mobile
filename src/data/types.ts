@@ -63,9 +63,6 @@ export type Course = {
   thumbnail?: string;
   progressPct: number;
   completedOn?: string;
-  telegramGroup?: string;
-  /** The class's Telegram invite link, from the website. */
-  telegramUrl?: string;
   modules: Module[];
   certificate: CertificateState;
   hasReview: boolean;

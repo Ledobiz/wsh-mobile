@@ -1,6 +1,6 @@
 import { useLocalSearchParams } from 'expo-router';
 import { useEffect, useState } from 'react';
-import { Pressable, View } from 'react-native';
+import { ActivityIndicator, Pressable, View } from 'react-native';
 
 import { Icon } from '@/components/Icon';
 import { Txt } from '@/components/Txt';
@@ -20,12 +20,14 @@ const bytesOf = (lessons: Lesson[], sizes: Sizes, hd: boolean) =>
 
 /** Design "06 Download for offline" sheet. */
 export default function DownloadSheet() {
-  const { id, module } = useLocalSearchParams<{ id: string; module?: string }>();
+  // `lesson` is set when the sheet opens from a lesson: that lesson is offered first.
+  const { id, module, lesson: lessonId } = useLocalSearchParams<{ id: string; module?: string; lesson?: string }>();
   const course = useCourse(id);
   const { wifiOnly, setWifiOnly, quality, setQuality } = useApp();
   const { sizes, loadSizes, save, space, usedBytes } = useDownloads();
   const mod = course.modules.find((m) => m.id === module) ?? course.modules.find((m) => m.lessons.some((l) => l.status === 'current'));
-  const [scope, setScope] = useState<'course' | 'module'>(module ? 'module' : 'course');
+  const lesson = lessonId ? allLessons(course).find((l) => l.id === lessonId && l.kind === 'video') : undefined;
+  const [picked, setScope] = useState<'lesson' | 'module' | 'course'>(lesson ? 'lesson' : module ? 'module' : 'course');
 
   // Sizes come from the website (it checks the video files), once per course.
   const known = allLessons(course).some((l) => sizes[l.id]);
@@ -42,9 +44,22 @@ export default function DownloadSheet() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [course.id]);
 
+  const loading = sizeState === 'loading';
   const courseLessons = toSave(allLessons(course), sizes);
   const moduleLessons = mod ? toSave(mod.lessons, sizes) : [];
-  const chosen = scope === 'course' ? courseLessons : moduleLessons;
+  const lessonLessons = lesson ? toSave([lesson], sizes) : [];
+  const moduleHasVideos = !!mod?.lessons.some((l) => l.kind === 'video' && l.status !== 'locked');
+  // Why this lesson can't be chosen, once the sizes are in.
+  const lessonNote = !lesson || loading || lessonLessons.length
+    ? null
+    : lesson.download === 'saved'
+      ? 'Already saved'
+      : lesson.download === 'none'
+        ? 'Not available offline yet'
+        : 'Saving now';
+  // The lesson turned out to be saved already, or has no file: offer the module instead.
+  const scope = picked === 'lesson' && lessonNote ? (moduleLessons.length ? 'module' : 'course') : picked;
+  const chosen = scope === 'lesson' ? lessonLessons : scope === 'module' ? moduleLessons : courseLessons;
   const hd = quality === 'high';
   const size = (lessons: Lesson[], asHd = hd) => formatBytes(bytesOf(lessons, sizes, asHd));
   const chosenBytes = bytesOf(chosen, sizes, hd);
@@ -81,10 +96,28 @@ export default function DownloadSheet() {
           <Txt size={14} weight={600}>
             What to download
           </Txt>
-          <Radio on={scope === 'course'} onPress={() => setScope('course')} title="Whole course" sub={sizeState === 'ready' ? `${courseLessons.length} lessons · ${size(courseLessons)}` : '…'} />
-          {mod && moduleLessons.length ? (
-            <Radio on={scope === 'module'} onPress={() => setScope('module')} title={`Module ${mod.number} only`} sub={`${moduleLessons.length} lessons · ${size(moduleLessons)}`} />
+          {loading ? (
+            <View accessibilityLiveRegion="polite" style={{ flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 4 }}>
+              <ActivityIndicator size="small" color={colors.primary} />
+              <Txt size={13} color={colors.muted}>
+                Checking the lesson sizes. This can take a moment for a long course.
+              </Txt>
+            </View>
           ) : null}
+          {lesson ? (
+            <Radio
+              on={scope === 'lesson'}
+              onPress={() => setScope('lesson')}
+              disabled={!!lessonNote}
+              title="This lesson only"
+              detail={lesson.title}
+              sub={loading ? '…' : lessonNote ?? size(lessonLessons)}
+            />
+          ) : null}
+          {mod && (loading ? moduleHasVideos : moduleLessons.length > 0) ? (
+            <Radio on={scope === 'module'} onPress={() => setScope('module')} title={`Module ${mod.number} only`} sub={loading ? '…' : `${moduleLessons.length} ${moduleLessons.length === 1 ? 'lesson' : 'lessons'} · ${size(moduleLessons)}`} />
+          ) : null}
+          <Radio on={scope === 'course'} onPress={() => setScope('course')} title="Whole course" sub={loading ? '…' : `${courseLessons.length} ${courseLessons.length === 1 ? 'lesson' : 'lessons'} · ${size(courseLessons)}`} />
         </View>
 
         <View style={{ gap: 8 }}>
@@ -94,8 +127,8 @@ export default function DownloadSheet() {
           <View accessibilityRole="radiogroup" style={{ flexDirection: 'row', gap: 4, padding: 4, borderRadius: 12, backgroundColor: colors.segment }}>
             {(
               [
-                ['standard', 'Standard', `Saves data · ${size(chosen, false)}`],
-                ['high', 'High (HD)', `Sharper · ${size(chosen, true)}`],
+                ['standard', 'Standard', loading ? 'Saves data' : `Saves data · ${size(chosen, false)}`],
+                ['high', 'High (HD)', loading ? 'Sharper' : `Sharper · ${size(chosen, true)}`],
               ] as const
             ).map(([q, title, sub]) => {
               const on = quality === q;
@@ -162,7 +195,7 @@ export default function DownloadSheet() {
           </Txt>
         ) : null}
         <PrimaryButton
-          label={sizeState === 'loading' ? 'Checking lesson sizes…' : chosen.length === 0 ? 'Nothing left to save' : `Download ${chosen.length} ${chosen.length === 1 ? 'lesson' : 'lessons'}`}
+          label={loading ? 'Checking lesson sizes…' : chosen.length === 0 ? 'Nothing left to save' : `Download ${chosen.length} ${chosen.length === 1 ? 'lesson' : 'lessons'}`}
           icon="download"
           disabled={sizeState !== 'ready' || chosen.length === 0}
           onPress={start}
@@ -172,17 +205,25 @@ export default function DownloadSheet() {
   );
 }
 
-function Radio({ on, onPress, title, sub }: { on: boolean; onPress: () => void; title: string; sub: string }) {
+function Radio({ on, onPress, title, detail, sub, disabled }: { on: boolean; onPress: () => void; title: string; detail?: string; sub: string; disabled?: boolean }) {
   return (
     <Pressable
       accessibilityRole="radio"
-      accessibilityState={{ checked: on }}
+      accessibilityState={{ checked: on, disabled }}
       onPress={onPress}
-      style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 12, paddingHorizontal: 14, borderRadius: 12, borderWidth: on ? 1.5 : 1, borderColor: on ? colors.primary : colors.border, backgroundColor: on ? colors.primaryLight : colors.white }}>
+      disabled={disabled}
+      style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 12, paddingHorizontal: 14, borderRadius: 12, borderWidth: on ? 1.5 : 1, borderColor: on ? colors.primary : colors.border, backgroundColor: on ? colors.primaryLight : colors.white, opacity: disabled ? 0.6 : 1 }}>
       <View style={{ width: 18, height: 18, borderRadius: 9, borderWidth: on ? 5 : 1.5, borderColor: on ? colors.primary : '#8A8A94', backgroundColor: colors.white }} />
-      <Txt size={15} weight={on ? 600 : 500} style={{ flex: 1 }}>
-        {title}
-      </Txt>
+      <View style={{ flex: 1 }}>
+        <Txt size={15} weight={on ? 600 : 500}>
+          {title}
+        </Txt>
+        {detail ? (
+          <Txt size={13} color={colors.muted} numberOfLines={1}>
+            {detail}
+          </Txt>
+        ) : null}
+      </View>
       <Txt size={13} color={colors.muted}>
         {sub}
       </Txt>

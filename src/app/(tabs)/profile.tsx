@@ -7,7 +7,7 @@ import { Txt } from '@/components/Txt';
 import { Badge, Screen, SectionLabel, Toggle, go } from '@/components/ui';
 import { formatBytes, useDownloads } from '@/data/downloads';
 import { useApp } from '@/data/store';
-import { links, openSite, SITE } from '@/lib/links';
+import { links, openSite } from '@/lib/links';
 import { colors } from '@/theme';
 
 /** Design "13 Profile + download settings". */
@@ -98,7 +98,6 @@ export default function Profile() {
       </Group>
 
       <Group label="Account">
-        <Row label="Payments & receipts" onPress={() => openSite(`${SITE}/learners/payments`)} />
         <Row label="Help & support" onPress={() => openSite(links.contact)} />
         <Pressable accessibilityRole="button" onPress={confirmLogout} style={({ pressed }) => ({ height: 46, paddingHorizontal: 14, flexDirection: 'row', alignItems: 'center', gap: 12, borderBottomWidth: 1, borderBottomColor: colors.borderSoft, backgroundColor: pressed ? colors.chip : colors.white })}>
           <Txt size={15} style={{ flex: 1 }}>

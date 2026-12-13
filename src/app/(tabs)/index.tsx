@@ -1,7 +1,9 @@
 import { Image } from 'expo-image';
 import { useState } from 'react';
-import { Linking, Pressable, ScrollView, View } from 'react-native';
+import { Pressable, ScrollView, View } from 'react-native';
 
+import { CourseThumb } from '@/components/CourseThumb';
+import { NextSteps, OfflineBanner, openLesson, RecentNotes, TeamMessage, UpNext } from '@/components/home';
 import { Icon } from '@/components/Icon';
 import { Txt } from '@/components/Txt';
 import { ActionRow, OutlineButton, ProgressBar, Screen, go } from '@/components/ui';
@@ -70,18 +72,16 @@ export default function Home() {
   const lesson = currentLesson(hero);
   const mod = lesson ? moduleOf(hero, lesson.id) : undefined;
   const saved = courses.reduce((n, c) => n + savedLessons(c).length, 0);
-  const certificateNext = courses.find((c) => c.certificate.kind === 'needs_review' || c.certificate.kind === 'ready');
-  const telegram = [...inProgress].reverse().find((c) => c.telegramGroup);
 
   return (
     <Screen gap={14} onRefresh={refresh}>
       <Header kicker={`${greeting()}, ${student.firstName}`} title="Ready to learn today?" dot={hasUnread} logo />
+      <OfflineBanner />
+      <TeamMessage />
 
       <View style={{ backgroundColor: colors.primary, borderRadius: 20, padding: 18, gap: 14, boxShadow: shadows.hero }}>
         <View style={{ flexDirection: 'row', gap: 14, alignItems: 'center' }}>
-          <View style={{ width: 64, height: 64, borderRadius: 14, backgroundColor: 'rgba(255,255,255,0.14)', alignItems: 'center', justifyContent: 'center' }}>
-            <Icon name="cake" size={28} color={colors.white} />
-          </View>
+          <CourseThumb course={hero} height={64} radius={14} />
           <View style={{ flex: 1, gap: 3, minWidth: 0 }}>
             <Txt size={18} weight={600} lh={1.25} color={colors.white}>
               {hero.title}
@@ -101,7 +101,7 @@ export default function Home() {
         </View>
         <Pressable
           accessibilityRole="button"
-          onPress={() => lesson && go({ pathname: '/player/[course]/[lesson]', params: { course: hero.id, lesson: lesson.id } })}
+          onPress={() => lesson && openLesson(hero, lesson)}
           style={({ pressed }) => ({ height: 48, borderRadius: 12, backgroundColor: pressed ? '#E89A14' : colors.amber, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8 })}>
           <Icon name="play" size={16} color={colors.amberText} />
           <Txt size={15} weight={600} color={colors.amberText}>
@@ -115,35 +115,9 @@ export default function Home() {
         <StatTile icon="flame" bg={colors.amberBg} color={colors.amberDeep} value={`${home.lessonsDoneThisWeek} ${home.lessonsDoneThisWeek === 1 ? 'lesson' : 'lessons'}`} label="Done this week" onPress={() => go('/courses')} />
       </View>
 
-      <View style={{ gap: 10 }}>
-        <Txt size={17} weight={600} accessibilityRole="header">
-          Your next steps
-        </Txt>
-        {certificateNext ? (
-          <ActionRow
-            icon="award"
-            tileBg={colors.successBg}
-            tileColor={colors.successInk}
-            title="Get your certificate"
-            subtitle={`${certificateNext.title} is complete`}
-            onPress={() =>
-              certificateNext.hasReview
-                ? go({ pathname: '/certificate-request/[id]', params: { id: certificateNext.id } })
-                : go({ pathname: '/review-first/[id]', params: { id: certificateNext.id } })
-            }
-          />
-        ) : null}
-        {telegram ? (
-          <ActionRow
-            icon="send"
-            tileBg={colors.primaryLight}
-            tileColor={colors.primary}
-            title="Join your class on Telegram"
-            subtitle={telegram.telegramGroup ?? ''}
-            onPress={() => telegram.telegramUrl && Linking.openURL(telegram.telegramUrl)}
-          />
-        ) : null}
-      </View>
+      <UpNext course={hero} />
+      <NextSteps hero={hero} />
+      <RecentNotes />
 
       {home.practicals.length ? (
       <View style={{ gap: 10 }}>

@@ -77,6 +77,7 @@ function Navigator() {
           <Stack.Screen name="course/[id]" />
           <Stack.Screen name="download/[id]" options={{ presentation: 'transparentModal', animation: 'fade', contentStyle: { backgroundColor: 'transparent' } }} />
           <Stack.Screen name="player/[course]/[lesson]" />
+          <Stack.Screen name="file/[course]/[lesson]" />
           <Stack.Screen name="lessons/[id]" options={{ presentation: 'transparentModal', animation: 'slide_from_bottom', contentStyle: { backgroundColor: 'transparent' } }} />
           <Stack.Screen name="protection" options={{ gestureEnabled: false, animation: 'fade' }} />
           <Stack.Screen name="renew" options={{ presentation: 'transparentModal', animation: 'fade', contentStyle: { backgroundColor: 'transparent' } }} />

@@ -4,7 +4,6 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { api, ApiError, restoreSession, setSessionEndedHandler, signInWithGoogle, signInWithPassword, signOutSession, updateStoredUser, type ApiUser } from '@/lib/api';
 import { clearCache, readCache, writeCache } from '@/lib/cache';
 import { googleSignOut } from '@/lib/google';
-import { openSite } from '@/lib/links';
 import { pushSignIn, pushSignOut } from '@/lib/push';
 import { uploadAll, type UploadedAsset, type UploadSource } from '@/lib/uploads';
 
@@ -91,8 +90,6 @@ type Actions = {
   savePosition: (courseId: string, lessonId: string, seconds: number) => void;
   /** "Did you understand this lesson?" */
   setUnderstood: (courseId: string, lessonId: string, understood: boolean) => void;
-  /** Opens a PDF / document lesson. */
-  openFile: (courseId: string, lesson: Lesson) => Promise<void>;
 };
 
 const Ctx = createContext<(State & Actions) | null>(null);
@@ -425,11 +422,6 @@ export function AppProvider({ children }: { children: ReactNode }) {
         patchLesson(courseId, lessonId, (l) => ({ ...l, understood }));
         setState((s) => ({ ...s, pendingAnswers: [...s.pendingAnswers.filter((p) => p.lessonId !== lessonId), answer] }));
         void sendAnswer(answer).then((result) => result !== 'wait' && settleAnswer(answer));
-      },
-      openFile: async (courseId, lesson) => {
-        const file = await api<{ url: string }>(`/lessons/${lesson.id}/file`);
-        void api(`/lessons/${lesson.id}/open`, { method: 'POST' }).catch(() => {});
-        await openSite(file.url);
       },
       completeLesson: (courseId, lessonId, positionSeconds) => {
         const course = state.courses.find((c) => c.id === courseId);

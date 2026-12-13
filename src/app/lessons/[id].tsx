@@ -1,11 +1,11 @@
 import { router, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
-import { Alert, Pressable, ScrollView, View } from 'react-native';
+import { Pressable, ScrollView, View } from 'react-native';
 
 import { Icon } from '@/components/Icon';
 import { Txt } from '@/components/Txt';
 import { Sheet, back, useTopPad } from '@/components/ui';
-import { lessonCount, lessonMeta, lessonsDone, moduleOf, useApp, useCourse } from '@/data/store';
+import { lessonCount, lessonMeta, lessonsDone, moduleOf, useCourse } from '@/data/store';
 import type { Lesson } from '@/data/types';
 import { colors } from '@/theme';
 
@@ -20,9 +20,8 @@ export default function LessonPicker() {
   const top = useTopPad(196);
   const close = () => back({ pathname: '/course/[id]', params: { id: course.id } });
 
-  const { openFile } = useApp();
   const play = (l: Lesson) => {
-    if (l.kind === 'pdf') return void openFile(course.id, l).catch((e) => Alert.alert("Couldn't open this file", e.message));
+    if (l.kind === 'pdf') return void router.dismissTo({ pathname: '/file/[course]/[lesson]', params: { course: course.id, lesson: l.id } });
     router.dismissTo({ pathname: '/player/[course]/[lesson]', params: { course: course.id, lesson: l.id } });
   };
 

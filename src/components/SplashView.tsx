@@ -9,6 +9,8 @@ import { colors, shadows } from '@/theme';
 import { Txt } from './Txt';
 
 const BAR_WIDTH = 120;
+/** Same image and width as the phone's own splash (app.json), so the hand-over doesn't jump. */
+const LOGO_SIZE = 148;
 
 /** How far along the bar is at each start-up step, and what it says. */
 const STEPS: Record<StartupStep, { at: number; label: string }> = {
@@ -20,6 +22,8 @@ const STEPS: Record<StartupStep, { at: number; label: string }> = {
 
 /**
  * Design "00 Splash": purple screen, logo in a white circle, tagline and a loading bar.
+ * It takes over from the phone's own splash, whose logo sits in the same place, so it reads
+ * as one splash: the logo stays put and the name, tagline and bar fade in around it.
  * The bar follows start-up: it moves to each step's place, keeps creeping slowly while a
  * step waits (e.g. on a slow connection), and fills up before `onDone` opens the app.
  */
@@ -28,6 +32,10 @@ export function SplashView({ step = 'session', onDone }: { step?: StartupStep; o
   // Created once; the animation drives it outside of React.
   const [progress] = useState(() => new Animated.Value(0));
   const [translateX] = useState(() => progress.interpolate({ inputRange: [0, 1], outputRange: [-BAR_WIDTH, 0], extrapolate: 'clamp' }));
+  const [fade] = useState(() => new Animated.Value(0));
+  useEffect(() => {
+    Animated.timing(fade, { toValue: 1, duration: 300, easing: Easing.out(Easing.quad), useNativeDriver: true }).start();
+  }, [fade]);
   const finish = useRef(onDone);
   useEffect(() => {
     finish.current = onDone;
@@ -52,14 +60,16 @@ export function SplashView({ step = 'session', onDone }: { step?: StartupStep; o
   return (
     <View style={{ flex: 1, backgroundColor: colors.primary, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 32, overflow: 'hidden' }}>
       <StatusBar style="light" />
-      {/* Two faint rings, centred 40px above the middle of the screen. */}
-      <View pointerEvents="none" style={{ position: 'absolute', top: '50%', left: '50%', width: 520, height: 520, marginTop: -300, marginLeft: -260, borderRadius: 260, borderWidth: 1, borderColor: 'rgba(255,255,255,0.08)' }} />
-      <View pointerEvents="none" style={{ position: 'absolute', top: '50%', left: '50%', width: 380, height: 380, marginTop: -230, marginLeft: -190, borderRadius: 190, borderWidth: 1, borderColor: 'rgba(255,255,255,0.1)' }} />
+      {/* Two faint rings around the logo. */}
+      <Animated.View pointerEvents="none" style={{ position: 'absolute', top: '50%', left: '50%', width: 520, height: 520, marginTop: -260, marginLeft: -260, borderRadius: 260, borderWidth: 1, borderColor: 'rgba(255,255,255,0.08)', opacity: fade }} />
+      <Animated.View pointerEvents="none" style={{ position: 'absolute', top: '50%', left: '50%', width: 380, height: 380, marginTop: -190, marginLeft: -190, borderRadius: 190, borderWidth: 1, borderColor: 'rgba(255,255,255,0.1)', opacity: fade }} />
 
-      <View style={{ alignItems: 'center', gap: 20, marginTop: -60 }}>
-        <View style={{ width: 148, height: 148, borderRadius: 74, backgroundColor: colors.white, alignItems: 'center', justifyContent: 'center', overflow: 'hidden', boxShadow: shadows.logo }}>
-          <Image source={require('@/assets/images/logo-full.jpeg')} style={{ width: 142, height: 142 }} contentFit="contain" accessibilityLabel="Women Skills Hub logo" />
-        </View>
+      {/* The logo, in the middle of the screen like the phone's splash. */}
+      <View style={{ width: LOGO_SIZE, height: LOGO_SIZE, borderRadius: LOGO_SIZE / 2, boxShadow: shadows.logo }}>
+        <Image source={require('@/assets/images/splash-icon.png')} style={{ width: LOGO_SIZE, height: LOGO_SIZE }} contentFit="contain" accessibilityLabel="Women Skills Hub logo" />
+      </View>
+
+      <Animated.View style={{ position: 'absolute', top: '50%', left: 32, right: 32, marginTop: LOGO_SIZE / 2 + 20, opacity: fade }}>
         <View style={{ alignItems: 'center', gap: 6 }}>
           <Txt size={30} weight={700} ls={-0.01} color={colors.white} align="center">
             Women Skills Hub
@@ -68,9 +78,9 @@ export function SplashView({ step = 'session', onDone }: { step?: StartupStep; o
             Building Confidence Through Skills
           </Txt>
         </View>
-      </View>
+      </Animated.View>
 
-      <View style={{ position: 'absolute', left: 0, right: 0, bottom: 72 + Math.max(0, bottom - 34), alignItems: 'center', gap: 12 }}>
+      <Animated.View style={{ position: 'absolute', left: 0, right: 0, bottom: 72 + Math.max(0, bottom - 34), alignItems: 'center', gap: 12, opacity: fade }}>
         <View
           accessible
           accessibilityRole="progressbar"
@@ -83,7 +93,7 @@ export function SplashView({ step = 'session', onDone }: { step?: StartupStep; o
         <Txt size={13} color={colors.primaryOnDark}>
           {STEPS[step].label}
         </Txt>
-      </View>
+      </Animated.View>
     </View>
   );
 }

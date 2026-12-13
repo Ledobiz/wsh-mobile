@@ -36,12 +36,14 @@ const SAVE_EVERY_MS = 15_000;
 
 /** Designs "05 Video player" and, with no internet, "08 Offline playback". */
 export default function Player() {
-  const params = useLocalSearchParams<{ course: string; lesson: string; note?: string }>();
+  // `at`: seconds to start from (e.g. the moment a note was written), instead of where she stopped.
+  const params = useLocalSearchParams<{ course: string; lesson: string; note?: string; at?: string }>();
+  const startAt = params.at && Number.isFinite(Number(params.at)) ? Math.max(0, Number(params.at)) : undefined;
   // A fresh player for each lesson, so its position and answers never carry over.
-  return <LessonPlayer key={params.lesson} courseId={params.course} lessonId={params.lesson} startWithNote={params.note === '1'} />;
+  return <LessonPlayer key={params.lesson} courseId={params.course} lessonId={params.lesson} startWithNote={params.note === '1'} startAt={startAt} />;
 }
 
-function LessonPlayer({ courseId, lessonId, startWithNote }: { courseId: string; lessonId: string; startWithNote: boolean }) {
+function LessonPlayer({ courseId, lessonId, startWithNote, startAt }: { courseId: string; lessonId: string; startWithNote: boolean; startAt?: number }) {
   const params = { course: courseId, lesson: lessonId };
   const course = useCourse(params.course);
   const { completeLesson, openLesson, savePosition, setUnderstood: saveUnderstood, student, addNote } = useApp();
@@ -67,7 +69,7 @@ function LessonPlayer({ courseId, lessonId, startWithNote }: { courseId: string;
       : remote;
 
   // Load the signed stream, then pick up where the student stopped (unless they'd finished).
-  const resumeAt = useRef(lesson.status === 'completed' ? 0 : lesson.positionSeconds ?? 0);
+  const resumeAt = useRef(startAt ?? (lesson.status === 'completed' ? 0 : lesson.positionSeconds ?? 0));
   // The phone's player can fail after the address loads (e.g. the video host refuses it).
   // Show that instead of a silent black screen; development builds add the player's reason.
   // The error belongs to the address that failed, so a new address starts clean.
@@ -316,7 +318,7 @@ function LessonPlayer({ courseId, lessonId, startWithNote }: { courseId: string;
               {lesson.download === 'saved' ? (
                 <Chip icon="shieldCheck" label="Saved offline" bg={colors.successBg} fg={colors.successInk} onPress={() => go('/downloads')} />
               ) : (
-                <Chip icon="download" label="Save offline" bg={colors.primaryLight} fg={colors.primary} onPress={() => go({ pathname: '/download/[id]', params: { id: course.id, module: mod?.id } })} />
+                <Chip icon="download" label="Save offline" bg={colors.primaryLight} fg={colors.primary} onPress={() => go({ pathname: '/download/[id]', params: { id: course.id, module: mod?.id, ...(lesson.kind === 'video' && { lesson: lesson.id }) } })} />
               )}
               <Chip icon="penLine" label="Add note" bg={colors.chip} fg={colors.foreground} onPress={startNote} />
               <Chip

@@ -28,7 +28,9 @@ export default function Notes() {
   const openNote = (n: Note) => {
     const course = courses.find((c) => c.id === n.courseId);
     const lesson = course && allLessons(course).find((l) => l.id === n.lessonId);
-    if (course && lesson?.kind === 'video') go({ pathname: '/player/[course]/[lesson]', params: { course: course.id, lesson: lesson.id } });
+    // Opens the video at the moment the note was written.
+    if (course && lesson?.kind === 'video')
+      go({ pathname: '/player/[course]/[lesson]', params: { course: course.id, lesson: lesson.id, ...(n.positionSeconds !== undefined && { at: String(n.positionSeconds) }) } });
   };
   const newNote = () => {
     // The lesson you're on (in the course shown, if one is picked); with every course finished, the last video of the course on Home.

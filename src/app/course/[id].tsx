@@ -1,6 +1,6 @@
 import { useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
-import { Alert, Pressable, View } from 'react-native';
+import { Pressable, View } from 'react-native';
 import Svg, { Circle } from 'react-native-svg';
 
 import { Icon } from '@/components/Icon';
@@ -131,11 +131,8 @@ function ModuleBlock({ course, module: m, open, onToggle, first }: { course: Cou
 function LessonRow({ course, lesson: l }: { course: Course; lesson: Lesson }) {
   const current = l.status === 'current';
   const locked = l.status === 'locked';
-  const { openFile } = useApp();
   const play = () =>
-    l.kind === 'pdf'
-      ? void openFile(course.id, l).catch((e) => Alert.alert("Couldn't open this file", e.message))
-      : go({ pathname: '/player/[course]/[lesson]', params: { course: course.id, lesson: l.id } });
+    go({ pathname: l.kind === 'pdf' ? '/file/[course]/[lesson]' : '/player/[course]/[lesson]', params: { course: course.id, lesson: l.id } });
 
   let sub = lessonMeta(l);
   let subColor: string = colors.muted;

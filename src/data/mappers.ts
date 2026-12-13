@@ -52,8 +52,6 @@ export function toCourse(c: ApiCourse, index: number): Course {
     thumbnail: c.thumbnail ?? undefined,
     progressPct: c.completed ? 100 : Math.min(99, c.progress.pct),
     completedOn: c.completedOn ? shortDate(c.completedOn) : undefined,
-    telegramGroup: c.telegramUrl ? `${c.title} group` : undefined,
-    telegramUrl: c.telegramUrl ?? undefined,
     modules: (c.modules ?? []).map((m) => ({ id: m.id, number: m.number, title: m.title, lessons: m.lessons.map(toLesson) })),
     certificate: toCertificate(c),
     hasReview: c.hasReview,
