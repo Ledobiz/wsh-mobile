@@ -13,8 +13,8 @@ import { colors } from '@/theme';
 
 /** Design "07 Downloads library". */
 export default function Downloads() {
-  const { courses } = useApp();
-  const { active: downloads, usedBytes, space, licence, waitingFor, pauseAll, resume } = useDownloads();
+  const { courses, refresh } = useApp();
+  const { active: downloads, usedBytes, space, licence, waitingFor, pauseAll, resume, checkIn } = useDownloads();
   const [editing, setEditing] = useState(false);
   const withSaved = courses.filter((c) => savedLessons(c).length > 0);
   const lessonById = new Map(courses.flatMap((c) => allLessons(c).map((l) => [l.id, l] as const)));
@@ -29,8 +29,9 @@ export default function Downloads() {
   const until = licence.kind === 'ok' ? licence.validUntil.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }) : null;
   const paused = withSaved.length > 0 && licence.kind !== 'ok';
 
+  // Pulling down also renews the offline check-in.
   return (
-    <Screen gap={16}>
+    <Screen gap={16} onRefresh={() => Promise.all([refresh(), checkIn()])}>
       <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
         <Txt size={26} weight={700} ls={-0.01} accessibilityRole="header">
           Downloads

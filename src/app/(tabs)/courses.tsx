@@ -21,13 +21,13 @@ const openCourse = (c: Course) => go({ pathname: '/course/[id]', params: { id: c
 
 /** Design "03 My courses". */
 export default function MyCourses() {
-  const { courses } = useApp();
+  const { courses, refresh } = useApp();
   const [tab, setTab] = useState<Tab>('progress');
   const inProgress = courses.filter((c) => !isComplete(c));
   const completed = courses.filter(isComplete);
 
   return (
-    <Screen gap={18}>
+    <Screen gap={18} onRefresh={refresh}>
       <Txt size={26} weight={700} ls={-0.01} accessibilityRole="header">
         My courses
       </Txt>

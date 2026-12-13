@@ -26,7 +26,7 @@ export default function Home() {
 
   if (courses.length === 0) {
     return (
-      <Screen gap={20}>
+      <Screen gap={20} onRefresh={refresh}>
         <Header kicker={`Welcome, ${student.firstName}`} title="Let's get you started" dot={hasUnread} />
         <View style={{ alignItems: 'center', gap: 10, paddingTop: 22, paddingHorizontal: 20, paddingBottom: 20, borderRadius: 20, backgroundColor: colors.white, borderWidth: 1, borderColor: colors.borderSoft }}>
           <View style={{ width: 52, height: 52, borderRadius: 26, backgroundColor: colors.primaryLight, alignItems: 'center', justifyContent: 'center' }}>
@@ -74,7 +74,7 @@ export default function Home() {
   const telegram = [...inProgress].reverse().find((c) => c.telegramGroup);
 
   return (
-    <Screen gap={14}>
+    <Screen gap={14} onRefresh={refresh}>
       <Header kicker={`${greeting()}, ${student.firstName}`} title="Ready to learn today?" dot={hasUnread} logo />
 
       <View style={{ backgroundColor: colors.primary, borderRadius: 20, padding: 18, gap: 14, boxShadow: shadows.hero }}>

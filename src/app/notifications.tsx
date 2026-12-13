@@ -16,16 +16,17 @@ const LOOK: Record<NotificationKind, { icon: IconName; bg: string; fg: string }>
   changes: { icon: 'alertTriangle', bg: colors.dangerBg, fg: colors.danger },
   review: { icon: 'star', bg: colors.primaryLight, fg: colors.primary },
   lesson: { icon: 'bookOpen', bg: colors.successBg, fg: colors.successInk },
+  announcement: { icon: 'megaphone', bg: colors.amberBg, fg: colors.amberDeep },
 };
 
 /** Design "02c Notifications". */
 export default function Notifications() {
-  const { notifications, markAllRead } = useApp();
+  const { notifications, markAllRead, refresh } = useApp();
   const today = notifications.filter((n) => n.group === 'today');
   const earlier = notifications.filter((n) => n.group === 'earlier');
 
   return (
-    <Screen top={52} gap={12} px={0}>
+    <Screen top={52} gap={12} px={0} onRefresh={refresh}>
       <View style={{ paddingHorizontal: 20 }}>
         <BackHeader
           title="Notifications"
@@ -42,18 +43,11 @@ export default function Notifications() {
 
       {notifications.length === 0 ? (
         <View style={{ paddingHorizontal: 20 }}>
-          <EmptyState icon="bell" title="You're all caught up" body="News about your lessons, reviews and certificates will show up here." />
+          <EmptyState icon="bell" title="You're all caught up" body="Messages from the Women Skills Hub team and news about your lessons, reviews and certificates will show up here." />
         </View>
       ) : null}
       {today.length ? <Group label="Today" items={today} first /> : null}
       {earlier.length ? <Group label="Earlier" items={earlier} /> : null}
-
-      <Pressable accessibilityRole="button" onPress={() => go('/profile')} style={{ marginTop: 6, marginHorizontal: 20, height: 44, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8 }}>
-        <Icon name="settings" size={16} color={colors.primary} />
-        <Txt size={14} weight={500} color={colors.primary}>
-          Notification settings
-        </Txt>
-      </Pressable>
     </Screen>
   );
 }
@@ -66,10 +60,12 @@ function Group({ label, items, first }: { label: string; items: AppNotification[
         {items.map((n, i) => {
           const look = LOOK[n.kind];
           return (
+            // A message from the team has nowhere to go; the rest open their screen.
             <Pressable
               key={n.id}
-              accessibilityRole="button"
+              accessibilityRole={n.href ? 'button' : 'text'}
               accessibilityLabel={`${n.unread ? 'Unread. ' : ''}${n.title}. ${n.body}`}
+              disabled={!n.href}
               onPress={() => go(n.href as Href)}
               style={({ pressed }) => ({
                 flexDirection: 'row',

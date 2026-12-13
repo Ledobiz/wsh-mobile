@@ -1,3 +1,4 @@
+import { Image } from 'expo-image';
 import { useEffect, type ReactNode } from 'react';
 import { Alert, Pressable, View } from 'react-native';
 
@@ -11,7 +12,7 @@ import { colors } from '@/theme';
 
 /** Design "13 Profile + download settings". */
 export default function Profile() {
-  const { courses, notes, wifiOnly, setWifiOnly, quality, setQuality, signOut, student } = useApp();
+  const { courses, notes, reviews, wifiOnly, setWifiOnly, quality, setQuality, signOut, student, refresh } = useApp();
   const certificatesReady = courses.filter((c) => c.certificate.kind === 'approved').length;
   const reviewsToWrite = courses.filter((c) => c.progressPct >= 100 && !c.hasReview).length;
   const initials = `${student.firstName[0] ?? ''}${student.lastName[0] ?? ''}`.toUpperCase();
@@ -21,7 +22,6 @@ export default function Profile() {
     loadPhones().catch(() => {});
   }, [loadPhones]);
   const phonesWithLessons = phones ? phones.filter((p) => p.hasDownloads).length : null;
-  const firstToReview = courses.find((c) => c.progressPct >= 100 && !c.hasReview);
 
   const confirmLogout = () =>
     Alert.alert('Log out?', 'Your downloads stay on this phone, locked, until you sign in again.', [
@@ -30,12 +30,16 @@ export default function Profile() {
     ]);
 
   return (
-    <Screen top={52} gap={14}>
+    <Screen top={52} gap={14} onRefresh={() => Promise.all([refresh(), loadPhones()])}>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 14 }}>
-        <View style={{ width: 56, height: 56, borderRadius: 28, backgroundColor: colors.primaryLight, alignItems: 'center', justifyContent: 'center' }}>
-          <Txt size={20} weight={700} color={colors.primary}>
-            {initials}
-          </Txt>
+        <View style={{ width: 56, height: 56, borderRadius: 28, overflow: 'hidden', backgroundColor: colors.primaryLight, alignItems: 'center', justifyContent: 'center' }}>
+          {student.photo ? (
+            <Image source={{ uri: student.photo }} style={{ width: 56, height: 56 }} contentFit="cover" accessibilityLabel="Your profile photo" />
+          ) : (
+            <Txt size={20} weight={700} color={colors.primary}>
+              {initials}
+            </Txt>
+          )}
         </View>
         <View style={{ flex: 1, minWidth: 0 }}>
           <Txt size={20} weight={700} accessibilityRole="header">
@@ -45,7 +49,7 @@ export default function Profile() {
             Student since {student.since}
           </Txt>
         </View>
-        <Pressable accessibilityRole="button" onPress={() => openSite(`${SITE}/learners/profile`)} style={{ height: 36, paddingHorizontal: 12, borderRadius: 10, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.white, justifyContent: 'center' }}>
+        <Pressable accessibilityRole="button" accessibilityLabel="Edit profile" onPress={() => go('/profile-edit')} style={{ height: 36, paddingHorizontal: 12, borderRadius: 10, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.white, justifyContent: 'center' }}>
           <Txt size={13} weight={500}>
             Edit
           </Txt>
@@ -59,7 +63,8 @@ export default function Profile() {
           icon="star"
           label="My reviews"
           badge={reviewsToWrite ? `${reviewsToWrite} to write` : undefined}
-          onPress={() => (firstToReview ? go({ pathname: '/review/[id]', params: { id: firstToReview.id } }) : undefined)}
+          value={!reviewsToWrite && reviews.length ? String(reviews.length) : undefined}
+          onPress={() => go('/reviews')}
           last
         />
       </Group>

@@ -79,7 +79,8 @@ export type Note = {
   pendingSync?: boolean;
 };
 
-export type NotificationKind = 'certificate' | 'checkin' | 'download' | 'changes' | 'review' | 'lesson';
+/** `announcement` is a message from the team (sent from the website's admin). */
+export type NotificationKind = 'certificate' | 'checkin' | 'download' | 'changes' | 'review' | 'lesson' | 'announcement';
 
 export type AppNotification = {
   id: string;
@@ -101,6 +102,8 @@ export type Student = {
   lastName: string;
   email: string;
   since: string;
+  /** Profile photo address, if one was added. */
+  photo: string | null;
 };
 
 export type Practical = {

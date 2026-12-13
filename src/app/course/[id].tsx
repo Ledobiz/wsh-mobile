@@ -15,6 +15,7 @@ import { colors } from '@/theme';
 export default function CourseScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const course = useCourse(id);
+  const { refresh } = useApp();
   const saved = savedLessons(course).length;
   const total = lessonCount(course);
   // Only videos are saved for offline; PDFs open from the website.
@@ -26,7 +27,7 @@ export default function CourseScreen() {
   const [open, setOpen] = useState<string | null>(openModule?.id ?? null);
 
   return (
-    <Screen top={52} gap={14} px={16}>
+    <Screen top={52} gap={14} px={16} onRefresh={refresh}>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
         <Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={() => back('/courses')} style={{ width: 44, height: 44, borderRadius: 12, alignItems: 'center', justifyContent: 'center', marginLeft: -8 }}>
           <Icon name="chevronLeft" size={22} color={colors.foreground} />

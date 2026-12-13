@@ -55,7 +55,15 @@
           "cameraPermission": "Women Skills Hub needs your camera so you can take pictures and videos of your practical work for a certificate request."
         }
       ],
-      "expo-sharing"
+      "expo-sharing",
+      [
+        "onesignal-expo-plugin",
+        {
+          "mode": "development",
+          "smallIcons": ["./assets/images/ic_stat_onesignal_default.png"],
+          "smallIconAccentColor": "#6A1B9A"
+        }
+      ]
     ],
     "experiments": {
       "typedRoutes": true,

@@ -72,7 +72,7 @@ export type ApiNote = {
 
 export type ApiNotification = {
   id: string;
-  kind: 'certificate' | 'changes' | 'review' | 'lesson';
+  kind: 'certificate' | 'changes' | 'review' | 'lesson' | 'announcement';
   title: string;
   body: string;
   at: string;

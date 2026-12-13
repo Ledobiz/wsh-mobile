@@ -76,6 +76,7 @@ export function toStudent(u: ApiUser): Student {
     firstName: parts[0] ?? '',
     lastName: parts.slice(1).join(' '),
     email: u.email,
+    photo: u.image,
     since: new Date(u.createdAt).toLocaleDateString('en-GB', { month: 'long', year: 'numeric' }),
   };
 }

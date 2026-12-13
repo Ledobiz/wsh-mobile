@@ -15,12 +15,12 @@ const ORDER = { approved: 0, needs_changes: 1, needs_review: 2, ready: 2, pendin
 
 /** Design "12 Certificates". */
 export default function Certificates() {
-  const { courses } = useApp();
+  const { courses, refresh } = useApp();
   // Courses without a certificate don't appear here.
   const sorted = courses.filter((c) => c.certificate.kind !== 'none').sort((a, b) => ORDER[a.certificate.kind] - ORDER[b.certificate.kind]);
 
   return (
-    <Screen top={52} gap={14}>
+    <Screen top={52} gap={14} onRefresh={refresh}>
       <BackHeader title="Certificates" onBack={() => back('/profile')} />
       {sorted.length === 0 ? (
         <EmptyState icon="award" title="No certificates yet" body="Courses that come with a certificate show here. Finish the lessons, review the course, then request yours." />

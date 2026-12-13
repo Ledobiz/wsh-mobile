@@ -23,6 +23,12 @@ export type ApiUser = {
   name: string;
   email: string;
   image: string | null;
+  /** Profile details; older saved sessions may not have them. */
+  phone?: string | null;
+  gender?: 'male' | 'female';
+  city?: string | null;
+  state?: string | null;
+  country?: string | null;
   createdAt: string;
   /** Faint id drawn over videos, e.g. "WSH-1A2B3C4D". */
   watermark: string;

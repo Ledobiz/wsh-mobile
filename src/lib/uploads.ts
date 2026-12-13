@@ -7,7 +7,7 @@ import { api } from './api';
  * name in this student's own folder, then checks Cloudinary's reply when the form is sent,
  * so large videos never pass through the website.
  */
-export type UploadKind = 'practicals' | 'signatures' | 'reviews';
+export type UploadKind = 'practicals' | 'signatures' | 'reviews' | 'avatars';
 
 type SignedUpload = { cloudName: string; apiKey: string; timestamp: number; publicId: string; signature: string };
 

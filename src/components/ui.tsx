@@ -1,6 +1,6 @@
 import { router, type Href } from 'expo-router';
-import type { ReactNode } from 'react';
-import { Pressable, ScrollView, View, type StyleProp, type ViewStyle } from 'react-native';
+import { useState, type ReactNode } from 'react';
+import { Pressable, RefreshControl, ScrollView, View, type StyleProp, type ViewStyle } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { colors, shadows } from '@/theme';
@@ -36,6 +36,7 @@ export function Screen({
   bottomSpace = 24,
   footer,
   scroll = true,
+  onRefresh,
 }: {
   children: ReactNode;
   top?: number;
@@ -45,13 +46,16 @@ export function Screen({
   bottomSpace?: number;
   footer?: ReactNode;
   scroll?: boolean;
+  /** Turns on pull-to-refresh; the spinner stays until this finishes. */
+  onRefresh?: () => Promise<unknown>;
 }) {
   const paddingTop = useTopPad(top);
   const body = { paddingTop, paddingHorizontal: px, gap, paddingBottom: bottomSpace };
+  const refreshControl = usePullToRefresh(onRefresh, paddingTop);
   return (
     <View style={{ flex: 1, backgroundColor: bg }}>
       {scroll ? (
-        <ScrollView contentContainerStyle={body} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
+        <ScrollView contentContainerStyle={body} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled" refreshControl={refreshControl}>
           {children}
         </ScrollView>
       ) : (
@@ -63,6 +67,24 @@ export function Screen({
 }
 
 /** Bottom action area: "padding: 12px 20px 34px", optionally with a top border. */
+/** A pull-to-refresh spinner in the app's purple for a ScrollView, or undefined without `onRefresh`. */
+export function usePullToRefresh(onRefresh: (() => Promise<unknown>) | undefined, offset = 0) {
+  const [refreshing, setRefreshing] = useState(false);
+  if (!onRefresh) return undefined;
+  const pull = async () => {
+    setRefreshing(true);
+    try {
+      await onRefresh();
+    } catch {
+      // The screen shows what went wrong (e.g. no connection); the spinner just stops.
+    } finally {
+      setRefreshing(false);
+    }
+  };
+  // On Android the spinner starts at the very top, so it is moved below the status bar.
+  return <RefreshControl refreshing={refreshing} onRefresh={pull} colors={[colors.primary]} tintColor={colors.primary} progressViewOffset={offset} />;
+}
+
 export function Footer({ children, border = true, bg, gap = 10 }: { children: ReactNode; border?: boolean; bg?: string; gap?: number }) {
   const paddingBottom = useBottomPad();
   return (

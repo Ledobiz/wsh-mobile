@@ -1,8 +1,10 @@
+import { useNetworkState } from 'expo-network';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 
-import { api, ApiError, restoreSession, setSessionEndedHandler, signInWithPassword, signOutSession, type ApiUser } from '@/lib/api';
+import { api, ApiError, restoreSession, setSessionEndedHandler, signInWithPassword, signOutSession, updateStoredUser, type ApiUser } from '@/lib/api';
 import { clearCache, readCache, writeCache } from '@/lib/cache';
 import { openSite } from '@/lib/links';
+import { pushSignIn, pushSignOut } from '@/lib/push';
 import { uploadAll, type UploadedAsset, type UploadSource } from '@/lib/uploads';
 
 import { DownloadsProvider, useDownloadsOptional } from './downloads';
@@ -14,12 +16,19 @@ export type VideoQuality = 'standard' | 'high';
 
 type Home = { continueCourseId: string | null; lessonsDoneThisWeek: number; practicals: Practical[] };
 
+/** A "Did you understand this lesson?" answer the website hasn't received yet. */
+type PendingAnswer = { courseId: string; lessonId: string; understood: boolean; at: string };
+
 /** Data kept on the phone, so the app opens with it even offline. */
-type Cached = { courses: Course[]; home: Home; notes?: Note[]; notifications?: AppNotification[]; reviews?: ApiReview[] };
+type Cached = { courses: Course[]; home: Home; notes?: Note[]; notifications?: AppNotification[]; reviews?: ApiReview[]; pendingAnswers?: PendingAnswer[] };
+
+/** What start-up is doing, for the splash screen's loading bar. */
+export type StartupStep = 'session' | 'saved' | 'courses' | 'ready';
 
 type State = {
   /** False until the saved session (if any) has been read at start-up. */
   restored: boolean;
+  startup: StartupStep;
   signedIn: boolean;
   student: Student;
   courses: Course[];
@@ -29,6 +38,8 @@ type State = {
   notifications: AppNotification[];
   /** The student's own course reviews. */
   reviews: ApiReview[];
+  /** Lesson answers made offline, sent when the phone is back online. */
+  pendingAnswers: PendingAnswer[];
   /** Set when the latest load from the website failed (e.g. no internet). */
   loadError: string | null;
   wifiOnly: boolean;
@@ -37,12 +48,25 @@ type State = {
 
 export type ReviewDraft = { rating: number; comment: string; anonymous: boolean; /** Photo addresses: ones already on the review, or newly picked files. */ photos: string[] };
 
+export type ProfileDraft = {
+  name: string;
+  phone: string;
+  gender: 'male' | 'female';
+  city: string;
+  state: string;
+  country: string;
+  /** A newly picked photo on the phone; leave out to keep the current one. */
+  newPhoto?: string;
+};
+
 export type CertificateDraft = { name: string; signaturePng: string; files: UploadedAsset[] };
 
 type Actions = {
   /** Signs in with the website account. Throws ApiError with a message to show. */
   signIn: (email: string, password: string) => Promise<void>;
   signOut: () => void;
+  /** Saves profile changes on the website and returns the updated account. Throws with a message to show. */
+  updateProfile: (draft: ProfileDraft) => Promise<ApiUser>;
   /** Deletes the account on the website, then signs out here. Throws with a message to show. */
   deleteAccount: () => Promise<void>;
   /** Reloads everything from the website, sending notes written offline first. */
@@ -71,10 +95,11 @@ type Actions = {
 const Ctx = createContext<(State & Actions) | null>(null);
 
 const EMPTY_HOME: Home = { continueCourseId: null, lessonsDoneThisWeek: 0, practicals: [] };
-const NO_STUDENT: Student = { id: '', userId: '', firstName: '', lastName: '', email: '', since: '' };
+const NO_STUDENT: Student = { id: '', userId: '', firstName: '', lastName: '', email: '', since: '', photo: null };
 
 const signedOut = (restored: boolean): Omit<State, 'wifiOnly' | 'quality'> => ({
   restored,
+  startup: restored ? 'ready' : 'session',
   signedIn: false,
   student: NO_STUDENT,
   courses: [],
@@ -82,6 +107,7 @@ const signedOut = (restored: boolean): Omit<State, 'wifiOnly' | 'quality'> => ({
   notes: [],
   notifications: [],
   reviews: [],
+  pendingAnswers: [],
   loadError: null,
 });
 
@@ -115,6 +141,30 @@ async function sendNote(note: Note): Promise<Note | 'drop' | null> {
   }
 }
 
+/** Sends one lesson answer: 'sent', 'drop' (the website will never take it) or 'wait' (try again later). */
+async function sendAnswer(a: PendingAnswer): Promise<'sent' | 'drop' | 'wait'> {
+  try {
+    await api<ApiProgress>(`/lessons/${a.lessonId}/progress`, { body: { understood: a.understood, at: a.at } });
+    return 'sent';
+  } catch (e) {
+    if (e instanceof ApiError && (e.status === 400 || e.status === 404)) {
+      console.warn('[progress] the website refused an answer:', e.message);
+      return 'drop';
+    }
+    return 'wait';
+  }
+}
+
+/** Puts answers still waiting to be sent back on the lessons, so a reload never undoes them. */
+function withAnswers(courses: Course[], answers: PendingAnswer[]): Course[] {
+  if (!answers.length) return courses;
+  const byLesson = new Map(answers.map((a) => [a.lessonId, a.understood]));
+  return courses.map((c) => ({
+    ...c,
+    modules: c.modules.map((m) => ({ ...m, lessons: m.lessons.map((l) => (byLesson.has(l.id) ? { ...l, understood: byLesson.get(l.id) } : l)) })),
+  }));
+}
+
 export function AppProvider({ children }: { children: ReactNode }) {
   const [state, setState] = useState<State>({ ...signedOut(false), wifiOnly: true, quality: 'standard' });
   const stateRef = useRef(state);
@@ -139,9 +189,24 @@ export function AppProvider({ children }: { children: ReactNode }) {
     }
   }, [settleNote]);
 
-  const load = useCallback(async (savedNotes?: Note[]) => {
+  /** Removes a sent (or refused) answer, unless a newer one for that lesson replaced it. */
+  const settleAnswer = useCallback((a: PendingAnswer) => {
+    setState((s) => ({ ...s, pendingAnswers: s.pendingAnswers.filter((p) => !(p.lessonId === a.lessonId && p.at === a.at)) }));
+  }, []);
+
+  /** Sends lesson answers made offline. `answers` defaults to the current ones (at start-up, the saved ones). */
+  const flushAnswers = useCallback(async (answers: PendingAnswer[] = stateRef.current.pendingAnswers) => {
+    for (const a of answers) {
+      const result = await sendAnswer(a);
+      if (result === 'wait') return; // still offline: try again later
+      settleAnswer(a);
+    }
+  }, [settleAnswer]);
+
+  const load = useCallback(async (saved?: { notes?: Note[]; answers?: PendingAnswer[] }) => {
     try {
-      await flushNotes(savedNotes).catch((e) => console.warn('[load] notes not synced', e));
+      await flushNotes(saved?.notes).catch((e) => console.warn('[load] notes not synced', e));
+      await flushAnswers(saved?.answers).catch((e) => console.warn('[load] answers not synced', e));
       // Only the course list is essential. If a side request fails, its part keeps the data
       // already on the phone, so one hiccup never hides the student's courses.
       const failed: { path: string; message: string }[] = [];
@@ -179,7 +244,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         const waiting = s.notes.filter((n) => n.pendingSync);
         return {
           ...s,
-          ...(withPdfs && { courses: withPdfs }),
+          ...(withPdfs && { courses: withAnswers(withPdfs, s.pendingAnswers) }),
           ...(home && { home }),
           ...(notes && { notes: [...waiting, ...notes] }),
           ...(notifications && { notifications }),
@@ -190,16 +255,39 @@ export function AppProvider({ children }: { children: ReactNode }) {
     } catch (e) {
       setState((s) => ({ ...s, loadError: messageOf(e) }));
     }
-  }, [flushNotes]);
+  }, [flushNotes, flushAnswers]);
+
+  // Back online: send notes and answers made offline straight away.
+  const net = useNetworkState();
+  const online = net.isConnected !== false && net.isInternetReachable !== false;
+  const wasOnline = useRef(online);
+  useEffect(() => {
+    const cameBack = online && !wasOnline.current;
+    wasOnline.current = online;
+    if (!cameBack || !state.signedIn) return;
+    void flushNotes().catch((e) => console.warn('[sync] notes not synced', e));
+    void flushAnswers().catch((e) => console.warn('[sync] answers not synced', e));
+  }, [online, state.signedIn, flushNotes, flushAnswers]);
+
+  // Once signed in: link this phone to the student for pushes and tell the website its
+  // OneSignal subscription (or that pushes are off).
+  const pushUserId = state.signedIn && state.restored ? state.student.userId : '';
+  useEffect(() => {
+    if (!pushUserId) return;
+    return pushSignIn(pushUserId, (subscriptionId) => {
+      api('/devices/push-token', { body: { subscriptionId } }).catch((e) => console.warn('[push] not saved', e instanceof ApiError ? e.code : e));
+    });
+  }, [pushUserId]);
 
   // Keep the latest data on the phone for the next (possibly offline) start.
   useEffect(() => {
     if (!state.signedIn || !state.restored) return;
-    const { courses, home, notes, notifications, reviews } = state;
-    writeCache({ courses, home, notes, notifications, reviews } satisfies Cached);
+    const { courses, home, notes, notifications, reviews, pendingAnswers } = state;
+    writeCache({ courses, home, notes, notifications, reviews, pendingAnswers } satisfies Cached);
   }, [state]);
 
   const signOutLocal = useCallback(() => {
+    pushSignOut();
     clearCache();
     setState((s) => ({ ...s, ...signedOut(true) }));
   }, []);
@@ -209,13 +297,15 @@ export function AppProvider({ children }: { children: ReactNode }) {
     setSessionEndedHandler(signOutLocal);
     (async () => {
       const user = await restoreSession();
-      if (!user) return setState((s) => ({ ...s, restored: true }));
+      if (!user) return setState((s) => ({ ...s, restored: true, startup: 'ready' }));
+      setState((s) => ({ ...s, startup: 'saved' }));
       const cached = await readCache<Cached>();
-      setState((s) => ({ ...s, signedIn: true, student: toStudent(user), ...(cached ?? {}) }));
+      // Data saved by an older version may have no waiting answers.
+      setState((s) => ({ ...s, signedIn: true, student: toStudent(user), ...(cached ?? {}), pendingAnswers: cached?.pendingAnswers ?? [], startup: cached ? 'saved' : 'courses' }));
       // With saved data the app can open straight away; without it, wait for the website.
-      const loading = load(cached?.notes);
+      const loading = load({ notes: cached?.notes, answers: cached?.pendingAnswers });
       if (!cached) await loading;
-      setState((s) => ({ ...s, restored: true }));
+      setState((s) => ({ ...s, restored: true, startup: 'ready' }));
     })();
   }, [load, signOutLocal]);
 
@@ -229,13 +319,20 @@ export function AppProvider({ children }: { children: ReactNode }) {
       ...state,
       signIn: async (email, password) => {
         const user: ApiUser = await signInWithPassword(email, password);
-        setState((s) => ({ ...s, signedIn: true, restored: true, student: toStudent(user), loadError: null }));
+        setState((s) => ({ ...s, signedIn: true, restored: true, startup: 'ready', student: toStudent(user), loadError: null }));
         await load();
       },
       // Downloads are kept on sign-out; they stay locked until the same student signs in again.
       signOut: () => {
         void signOutSession();
         signOutLocal();
+      },
+      updateProfile: async ({ newPhoto, ...details }) => {
+        const [photo] = newPhoto ? await uploadAll('avatars', [{ uri: newPhoto, name: 'profile.jpg', mimeType: 'image/jpeg' }]) : [];
+        const { user } = await api<{ user: ApiUser }>('/me', { method: 'PATCH', body: { ...details, ...(photo && { photo }) } });
+        updateStoredUser(user);
+        setState((s) => ({ ...s, student: toStudent(user) }));
+        return user;
       },
       deleteAccount: async () => {
         await api('/account/delete', { body: { confirm: 'DELETE' } });
@@ -309,9 +406,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
         });
         void postProgress(lessonId, { positionSeconds: position });
       },
+      // Kept on the phone until the website has it, so an answer made offline is sent later.
       setUnderstood: (courseId, lessonId, understood) => {
+        const answer: PendingAnswer = { courseId, lessonId, understood, at: new Date().toISOString() };
         patchLesson(courseId, lessonId, (l) => ({ ...l, understood }));
-        void postProgress(lessonId, { understood });
+        setState((s) => ({ ...s, pendingAnswers: [...s.pendingAnswers.filter((p) => p.lessonId !== lessonId), answer] }));
+        void sendAnswer(answer).then((result) => result !== 'wait' && settleAnswer(answer));
       },
       openFile: async (courseId, lesson) => {
         const file = await api<{ url: string }>(`/lessons/${lesson.id}/file`);
@@ -346,7 +446,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         return next;
       },
     };
-  }, [state, load, signOutLocal, settleNote]);
+  }, [state, load, signOutLocal, settleNote, settleAnswer]);
 
   return (
     <Ctx.Provider value={value}>

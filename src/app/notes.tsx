@@ -1,23 +1,27 @@
+import { useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 import { Pressable, ScrollView, TextInput, View } from 'react-native';
 
 import { EmptyState } from '@/components/EmptyState';
 import { Icon } from '@/components/Icon';
 import { Txt } from '@/components/Txt';
-import { BackHeader, back, go, useBottomPad, useTopPad } from '@/components/ui';
+import { BackHeader, back, go, useBottomPad, usePullToRefresh, useTopPad } from '@/components/ui';
 import { allLessons, currentLesson, useApp } from '@/data/store';
 import type { Note } from '@/data/types';
 import { colors, fontFamily } from '@/theme';
 
-/** Design "11 My notes". */
+/** Design "11 My notes". From a lesson's Resources it opens on that course's notes. */
 export default function Notes() {
-  const { notes, courses, home } = useApp();
+  const { notes, courses, home, refresh } = useApp();
+  const { course: fromCourse } = useLocalSearchParams<{ course?: string }>();
   const [query, setQuery] = useState('');
-  const [filter, setFilter] = useState<string | null>(null);
+  const [filter, setFilter] = useState<string | null>(fromCourse ?? null);
   const paddingTop = useTopPad(52);
   const fabBottom = useBottomPad(40);
+  const refreshControl = usePullToRefresh(refresh, paddingTop);
 
-  const noteCourses = courses.filter((c) => notes.some((n) => n.courseId === c.id));
+  // The course you came from keeps its chip even before it has notes.
+  const noteCourses = courses.filter((c) => c.id === fromCourse || notes.some((n) => n.courseId === c.id));
   const q = query.trim().toLowerCase();
   const shown = notes.filter((n) => (!filter || n.courseId === filter) && (!q || `${n.text} ${n.lessonTitle}`.toLowerCase().includes(q)));
 
@@ -27,8 +31,9 @@ export default function Notes() {
     if (course && lesson?.kind === 'video') go({ pathname: '/player/[course]/[lesson]', params: { course: course.id, lesson: lesson.id } });
   };
   const newNote = () => {
-    // The lesson you're on; with every course finished, the last video of the course on Home.
-    const course = courses.find((c) => currentLesson(c)) ?? courses.find((c) => c.id === home.continueCourseId) ?? courses[0];
+    // The lesson you're on (in the course shown, if one is picked); with every course finished, the last video of the course on Home.
+    const pool = filter ? courses.filter((c) => c.id === filter) : courses;
+    const course = pool.find((c) => currentLesson(c)) ?? pool.find((c) => c.id === home.continueCourseId) ?? pool[0];
     const lesson = course && (currentLesson(course) ?? allLessons(course).findLast((l) => l.kind === 'video'));
     // Opens the lesson you're on with the note sheet ready.
     if (course && lesson) go({ pathname: '/player/[course]/[lesson]', params: { course: course.id, lesson: lesson.id, note: '1' } });
@@ -36,7 +41,7 @@ export default function Notes() {
 
   return (
     <View style={{ flex: 1, backgroundColor: colors.background }}>
-      <ScrollView contentContainerStyle={{ paddingTop, paddingHorizontal: 20, paddingBottom: fabBottom + 72, gap: 14 }} keyboardShouldPersistTaps="handled">
+      <ScrollView contentContainerStyle={{ paddingTop, paddingHorizontal: 20, paddingBottom: fabBottom + 72, gap: 14 }} keyboardShouldPersistTaps="handled" refreshControl={refreshControl}>
         <BackHeader title="My notes" onBack={() => back('/profile')} />
 
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, height: 46, paddingHorizontal: 14, borderRadius: 12, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.white }}>
@@ -59,8 +64,8 @@ export default function Notes() {
           ))}
         </View>
 
-        {notes.length === 0 ? (
-          <EmptyState icon="penLine" title="No notes yet" body="Tap Add note while watching a lesson to keep a thought pinned to that moment in the video." />
+        {notes.length === 0 || (filter && !q && shown.length === 0) ? (
+          <EmptyState icon="penLine" title={notes.length === 0 ? 'No notes yet' : 'No notes in this course yet'} body="Tap Add note while watching a lesson to keep a thought pinned to that moment in the video." />
         ) : shown.length === 0 ? (
           <EmptyState icon="search" title="No matching notes" body="No notes match your search. Try different words or another course." />
         ) : null}

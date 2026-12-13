@@ -20,6 +20,8 @@ import { clock, useLessonStream } from '@/lib/video';
 import { colors } from '@/theme';
 
 const SPEEDS = [1, 1.25, 1.5, 2, 0.75];
+/** A dark see-through layer behind the controls, so they stay readable over bright video. */
+const SCRIM = 'rgba(0,0,0,0.55)';
 
 // The player is a native object that is controlled by setting its properties.
 function seekTo(player: VideoPlayer, seconds: number) {
@@ -203,11 +205,11 @@ function LessonPlayer({ courseId, lessonId, startWithNote }: { courseId: string;
             {student.id}
           </Txt>
 
-          <Pressable accessibilityRole="button" accessibilityLabel={offline ? 'Back to downloads' : 'Back to course'} onPress={toCourse} style={{ position: 'absolute', top: 10, left: 10, width: 40, height: 40, borderRadius: 12, backgroundColor: 'rgba(0,0,0,0.35)', alignItems: 'center', justifyContent: 'center' }}>
+          <Pressable accessibilityRole="button" accessibilityLabel={offline ? 'Back to downloads' : 'Back to course'} onPress={toCourse} style={{ position: 'absolute', top: 10, left: 10, width: 40, height: 40, borderRadius: 12, backgroundColor: SCRIM, alignItems: 'center', justifyContent: 'center' }}>
             <Icon name="chevronLeft" size={20} color={colors.white} />
           </Pressable>
           {!offline && localUri ? (
-            <View style={{ position: 'absolute', top: 16, right: 12, flexDirection: 'row', alignItems: 'center', gap: 5, paddingVertical: 4, paddingHorizontal: 9, borderRadius: 99, backgroundColor: 'rgba(0,0,0,0.4)' }}>
+            <View style={{ position: 'absolute', top: 16, right: 12, flexDirection: 'row', alignItems: 'center', gap: 5, paddingVertical: 4, paddingHorizontal: 9, borderRadius: 99, backgroundColor: SCRIM }}>
               <Icon name="shield" size={12} color="#7FD9A9" strokeWidth={2.4} />
               <Txt size={11} weight={600} color={colors.white}>
                 Playing from device
@@ -216,11 +218,11 @@ function LessonPlayer({ courseId, lessonId, startWithNote }: { courseId: string;
           ) : null}
 
           {stream.error || playError ? (
-            <Txt size={13} lh={1.45} color="#E9E4EE" align="center" accessibilityRole="alert" style={{ maxWidth: 260 }}>
+            <Txt size={13} lh={1.45} color="#E9E4EE" align="center" accessibilityRole="alert" style={{ maxWidth: 260, padding: 12, borderRadius: 12, backgroundColor: SCRIM }}>
               {stream.error ?? playError}
             </Txt>
           ) : loadingVideo ? (
-            <View accessible accessibilityRole="progressbar" accessibilityLabel="Loading video" style={{ width: 60, height: 60, borderRadius: 30, backgroundColor: 'rgba(255,255,255,0.16)', alignItems: 'center', justifyContent: 'center' }}>
+            <View accessible accessibilityRole="progressbar" accessibilityLabel="Loading video" style={{ width: 60, height: 60, borderRadius: 30, backgroundColor: SCRIM, alignItems: 'center', justifyContent: 'center' }}>
               <ActivityIndicator size="large" color={colors.white} />
             </View>
           ) : (
@@ -228,12 +230,12 @@ function LessonPlayer({ courseId, lessonId, startWithNote }: { courseId: string;
               accessibilityRole="button"
               accessibilityLabel={isPlaying ? 'Pause' : 'Play'}
               onPress={() => (isPlaying ? player.pause() : player.play())}
-              style={{ width: 60, height: 60, borderRadius: 30, backgroundColor: 'rgba(255,255,255,0.16)', alignItems: 'center', justifyContent: 'center' }}>
+              style={{ width: 60, height: 60, borderRadius: 30, backgroundColor: SCRIM, alignItems: 'center', justifyContent: 'center' }}>
               <Icon name={isPlaying ? 'pause' : 'play'} size={isPlaying ? 24 : 22} color={colors.white} />
             </Pressable>
           )}
 
-          <View style={{ position: 'absolute', left: 12, right: 12, bottom: 10, flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+          <View style={{ position: 'absolute', left: 0, right: 0, bottom: 0, paddingHorizontal: 12, paddingTop: 12, paddingBottom: 10, backgroundColor: SCRIM, flexDirection: 'row', alignItems: 'center', gap: 10 }}>
             <Txt size={12} color={colors.white}>
               {clock(currentTime)}
             </Txt>
@@ -322,7 +324,7 @@ function LessonPlayer({ courseId, lessonId, startWithNote }: { courseId: string;
                 label="Resources"
                 bg={colors.chip}
                 fg={colors.foreground}
-                onPress={() => go({ pathname: '/lessons/[id]', params: { id: course.id, lesson: lesson.id } })}
+                onPress={() => go({ pathname: '/notes', params: { course: course.id } })}
               />
             </View>
 
